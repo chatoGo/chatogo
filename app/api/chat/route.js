@@ -4,7 +4,23 @@ export async function GET() {
   return Response.json({ ok: true, key: !!process.env.GEMINI_API_KEY, model: MODEL });
 }
 
-async function callGemini(message) {
+function buildSystemText() {
+  const now = new Date();
+  const fa = new Intl.DateTimeFormat('fa-IR', {
+    timeZone: 'Asia/Tehran', dateStyle: 'full', timeStyle: 'short'
+  }).format(now);
+  const en = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Tehran', dateStyle: 'full', timeStyle: 'short'
+  }).format(now);
+
+  return 'تو «ChatoGo» هستی، یک دستیار هوش مصنوعی فارسی‌زبان، دوستانه و کاربردی.\n' +
+    'همیشه فارسی روان جواب بده مگر کاربر زبان دیگری بخواهد.\n' +
+    'تاریخ و ساعت دقیق همین لحظه به وقت تهران: ' + fa + '\n' +
+    'معادل میلادی: ' + en + '\n' +
+    'هر وقت درباره تاریخ، سال، ماه یا روز امروز پرسیدند، دقیقاً از همین تاریخ استفاده کن و هرگز تاریخ دیگری نگو.';
+}
+
+async function callGemini(contents) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent';
   const res = await fetch(url, {
     method: 'POST',
@@ -13,7 +29,8 @@ async function callGemini(message) {
       'x-goog-api-key': process.env.GEMINI_API_KEY
     },
     body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: message }] }]
+      systemInstruction: { parts: [{ text: buildSystemText() }] },
+      contents: contents
     })
   });
   const raw = await res.text();
@@ -34,11 +51,20 @@ export async function POST(request) {
       return Response.json({ error: 'پیام خالیه' }, { status: 400 });
     }
 
-    let r = await callGemini(message);
+    const history = Array.isArray(body.history) ? body.history.slice(-12) : [];
+    const contents = [];
+    for (const h of history) {
+      const role = h.role === 'ai' ? 'model' : 'user';
+      const text = (h.text || '').trim();
+      if (text) contents.push({ role: role, parts: [{ text: text }] });
+    }
+    contents.push({ role: 'user', parts: [{ text: message }] });
+
+    let r = await callGemini(contents);
 
     if (r.status === 429 || r.status === 503) {
       await new Promise(res => setTimeout(res, 2500));
-      r = await callGemini(message);
+      r = await callGemini(contents);
     }
 
     if (!r.ok) {
