@@ -1,10 +1,11 @@
 export const dynamic = 'force-dynamic';
 
 import { createClient } from '@supabase/supabase-js';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 const IMAGE_COST = 3;
 const PROMPT_MODEL = 'gemini-3.5-flash-lite';
-const IMAGE_MODEL = 'gemini-3.1-flash-image';
+const FLUX = '@cf/black-forest-labs/flux-1-schnell';
 
 function admin() {
   return createClient(
@@ -29,19 +30,19 @@ async function buildPrompt(text) {
   if (!process.env.GEMINI_API_KEY) return text;
 
   const instruction =
-    'You are an expert prompt writer for a photorealistic AI image generator.\n' +
+    'You write prompts for a photorealistic AI image generator.\n' +
     'Rewrite the user description (it may be Persian) into ONE clear English prompt of 35 to 60 words.\n' +
     'Rules:\n' +
-    '1. Keep every subject the user mentioned, and keep them clearly SEPARATE. Never merge two creatures or objects into one.\n' +
-    '2. If there are two or more subjects, state their positions clearly, for example: a man standing on the left, a large eagle flying beside him on the right.\n' +
+    '1. Keep every subject the user mentioned and keep them clearly SEPARATE. Never merge two creatures or objects.\n' +
+    '2. If there are two or more subjects, state their positions, for example: a man on the left, a large eagle flying on the right.\n' +
     '3. Make the main subject large in the frame unless the user asks for a wide view.\n' +
     '4. If there is a person, add: detailed realistic face, clear eyes, natural skin.\n' +
-    '5. Add lighting, background and camera details that fit.\n' +
-    '6. Return ONLY the prompt text. No quotes, no explanation.\n\n' +
+    '5. Add fitting lighting, background and camera details.\n' +
+    '6. Return ONLY the prompt. No quotes, no explanation.\n\n' +
     'User description: ' + text;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4500);
+  const timer = setTimeout(() => controller.abort(), 6000);
 
   try {
     const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + PROMPT_MODEL + ':generateContent';
@@ -54,15 +55,12 @@ async function buildPrompt(text) {
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: instruction }] }] }),
       signal: controller.signal
     });
-
     if (!res.ok) return text;
-
     const data = await res.json();
     const parts = data?.candidates?.[0]?.content?.parts;
     const out = Array.isArray(parts) ? parts.map(p => p.text || '').join('').trim() : '';
-
     if (!out) return text;
-    return out.replace(/^["'`]+|["'`]+$/g, '').slice(0, 700);
+    return out.replace(/^["'`]+|["'`]+$/g, '').slice(0, 900);
   } catch (e) {
     return text;
   } finally {
@@ -70,59 +68,24 @@ async function buildPrompt(text) {
   }
 }
 
-async function geminiImage(prompt) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
-
-  try {
-    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + IMAGE_MODEL + ':generateContent';
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': process.env.GEMINI_API_KEY
-      },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }]
-      }),
-      signal: controller.signal
-    });
-
-    if (!res.ok) return null;
-
-    const data = await res.json();
-    const parts = data?.candidates?.[0]?.content?.parts || [];
-
-    for (const p of parts) {
-      const inline = p.inlineData || p.inline_data;
-      if (inline?.data) {
-        const type = inline.mimeType || inline.mime_type || 'image/png';
-        return 'data:' + type + ';base64,' + inline.data;
-      }
-    }
-    return null;
-  } catch (e) {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function pollinationsUrl(prompt) {
-  const finalPrompt = prompt + ', masterpiece, ultra detailed, sharp focus, professional photography, 8k';
-  const encoded = encodeURIComponent(finalPrompt);
-  const seed = Math.floor(Math.random() * 1000000000);
-  return 'https://image.pollinations.ai/prompt/' + encoded + '?width=1024&height=1024&seed=' + seed + '&nologo=true&model=flux';
+async function makeImage(prompt) {
+  const { env } = await getCloudflareContext({ async: true });
+  if (!env?.AI) throw new Error('AI binding not found');
+  const out = await env.AI.run(FLUX, {
+    prompt: prompt + ', ultra detailed, sharp focus, high quality photo',
+    steps: 8
+  });
+  if (!out?.image) throw new Error('no image returned');
+  return 'data:image/jpeg;base64,' + out.image;
 }
 
 export async function GET() {
-  return Response.json({
-    ok: true,
-    type: 'image',
-    cost: IMAGE_COST,
-    engine: IMAGE_MODEL,
-    supabase: !!process.env.SUPABASE_SERVICE_ROLE_KEY
-  });
+  let ai = false;
+  try {
+    const { env } = await getCloudflareContext({ async: true });
+    ai = !!env?.AI;
+  } catch (e) {}
+  return Response.json({ ok: true, type: 'image', engine: 'flux', ai: ai, cost: IMAGE_COST });
 }
 
 export async function POST(request) {
@@ -133,7 +96,6 @@ export async function POST(request) {
 
     const authHeader = request.headers.get('authorization') || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-
     if (!token) {
       return Response.json({ error: 'برای ساخت تصویر اول وارد شو', needLogin: true }, { status: 401 });
     }
@@ -145,7 +107,6 @@ export async function POST(request) {
 
     const body = await request.json();
     const prompt = (body.prompt || '').trim();
-
     if (!prompt) {
       return Response.json({ error: 'متن تصویر خالیه' }, { status: 400 });
     }
@@ -158,13 +119,11 @@ export async function POST(request) {
       p_user_id: user.id,
       p_cost: IMAGE_COST
     });
-
     if (rpcError) {
       return Response.json({ error: 'خطا در بررسی کردیت' }, { status: 500 });
     }
 
     const result = Array.isArray(rows) ? rows[0] : rows;
-
     if (!result || !result.success) {
       return Response.json({
         error: result?.error_message || 'کردیت کافی نداری',
@@ -176,25 +135,25 @@ export async function POST(request) {
 
     const betterPrompt = await buildPrompt(prompt);
 
-    const geminiResult = await geminiImage(betterPrompt);
-
-    if (geminiResult) {
+    try {
+      const imageUrl = await makeImage(betterPrompt);
       return Response.json({
-        imageUrl: geminiResult,
-        engine: 'gemini',
+        imageUrl: imageUrl,
+        engine: 'flux',
         usedPrompt: betterPrompt,
         credits: result.remaining_credits,
         plan: result.current_plan
       });
+    } catch (e) {
+      const back = result.remaining_credits + IMAGE_COST;
+      await db.from('profiles').update({ credits: back }).eq('id', user.id);
+      return Response.json({
+        error: 'تصویر ساخته نشد و کردیتت برگشت. | ' + (e?.message || 'نامعلوم').slice(0, 120),
+        credits: back,
+        plan: result.current_plan,
+        refunded: true
+      }, { status: 500 });
     }
-
-    return Response.json({
-      imageUrl: pollinationsUrl(betterPrompt),
-      engine: 'pollinations',
-      usedPrompt: betterPrompt,
-      credits: result.remaining_credits,
-      plan: result.current_plan
-    });
 
   } catch (e) {
     return Response.json({ error: 'خطای سرور | ' + (e?.message || 'نامعلوم') }, { status: 500 });
