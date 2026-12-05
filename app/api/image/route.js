@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 
 const IMAGE_COST = 3;
 const PROMPT_MODEL = 'gemini-3.5-flash-lite';
+const IMAGE_MODEL = 'gemini-3.1-flash-image';
 
 function admin() {
   return createClient(
@@ -29,33 +30,28 @@ async function buildPrompt(text) {
 
   const instruction =
     'You are an expert prompt writer for a photorealistic AI image generator.\n' +
-    'Rewrite the user description (it may be Persian) into ONE detailed English prompt of 40 to 70 words.\n' +
+    'Rewrite the user description (it may be Persian) into ONE clear English prompt of 35 to 60 words.\n' +
     'Rules:\n' +
-    '1. Keep every subject and object the user mentioned. Do not add new main subjects.\n' +
-    '2. Make the main subject large in the frame (medium shot or close-up), unless the user clearly asks for a wide or far view.\n' +
-    '3. If there is a person, describe the face clearly: sharp detailed face, clear eyes, natural skin texture, visible expression.\n' +
-    '4. Add lighting, background, camera and style details that fit the description.\n' +
-    '5. Return ONLY the prompt text. No quotes, no explanations.\n\n' +
+    '1. Keep every subject the user mentioned, and keep them clearly SEPARATE. Never merge two creatures or objects into one.\n' +
+    '2. If there are two or more subjects, state their positions clearly, for example: a man standing on the left, a large eagle flying beside him on the right.\n' +
+    '3. Make the main subject large in the frame unless the user asks for a wide view.\n' +
+    '4. If there is a person, add: detailed realistic face, clear eyes, natural skin.\n' +
+    '5. Add lighting, background and camera details that fit.\n' +
+    '6. Return ONLY the prompt text. No quotes, no explanation.\n\n' +
     'User description: ' + text;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), 4500);
 
   try {
-    const url =
-      'https://generativelanguage.googleapis.com/v1beta/models/' +
-      PROMPT_MODEL +
-      ':generateContent';
-
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + PROMPT_MODEL + ':generateContent';
     const res = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': process.env.GEMINI_API_KEY
       },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: instruction }] }]
-      }),
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: instruction }] }] }),
       signal: controller.signal
     });
 
@@ -63,12 +59,9 @@ async function buildPrompt(text) {
 
     const data = await res.json();
     const parts = data?.candidates?.[0]?.content?.parts;
-    const out = Array.isArray(parts)
-      ? parts.map(p => p.text || '').join('').trim()
-      : '';
+    const out = Array.isArray(parts) ? parts.map(p => p.text || '').join('').trim() : '';
 
     if (!out) return text;
-
     return out.replace(/^["'`]+|["'`]+$/g, '').slice(0, 700);
   } catch (e) {
     return text;
@@ -77,12 +70,57 @@ async function buildPrompt(text) {
   }
 }
 
+async function geminiImage(prompt) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+
+  try {
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + IMAGE_MODEL + ':generateContent';
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': process.env.GEMINI_API_KEY
+      },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }]
+      }),
+      signal: controller.signal
+    });
+
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+
+    for (const p of parts) {
+      const inline = p.inlineData || p.inline_data;
+      if (inline?.data) {
+        const type = inline.mimeType || inline.mime_type || 'image/png';
+        return 'data:' + type + ';base64,' + inline.data;
+      }
+    }
+    return null;
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function pollinationsUrl(prompt) {
+  const finalPrompt = prompt + ', masterpiece, ultra detailed, sharp focus, professional photography, 8k';
+  const encoded = encodeURIComponent(finalPrompt);
+  const seed = Math.floor(Math.random() * 1000000000);
+  return 'https://image.pollinations.ai/prompt/' + encoded + '?width=1024&height=1024&seed=' + seed + '&nologo=true&model=flux';
+}
+
 export async function GET() {
   return Response.json({
     ok: true,
     type: 'image',
     cost: IMAGE_COST,
-    promptAI: !!process.env.GEMINI_API_KEY,
+    engine: IMAGE_MODEL,
     supabase: !!process.env.SUPABASE_SERVICE_ROLE_KEY
   });
 }
@@ -101,7 +139,6 @@ export async function POST(request) {
     }
 
     const user = await getUser(token);
-
     if (!user) {
       return Response.json({ error: 'نشست منقضی شده. دوباره وارد شو.', needLogin: true }, { status: 401 });
     }
@@ -112,13 +149,11 @@ export async function POST(request) {
     if (!prompt) {
       return Response.json({ error: 'متن تصویر خالیه' }, { status: 400 });
     }
-
     if (prompt.length > 700) {
       return Response.json({ error: 'متن تصویر خیلی طولانیه. کوتاه‌ترش کن.' }, { status: 400 });
     }
 
     const db = admin();
-
     const { data: rows, error: rpcError } = await db.rpc('consume_credits', {
       p_user_id: user.id,
       p_cost: IMAGE_COST
@@ -141,31 +176,27 @@ export async function POST(request) {
 
     const betterPrompt = await buildPrompt(prompt);
 
-    const finalPrompt =
-      betterPrompt +
-      ', masterpiece, ultra detailed, sharp focus, high resolution, professional photography, 8k';
+    const geminiResult = await geminiImage(betterPrompt);
 
-    const encoded = encodeURIComponent(finalPrompt);
-    const seed = Math.floor(Math.random() * 1000000000);
-
-    const imageUrl =
-      'https://image.pollinations.ai/prompt/' +
-      encoded +
-      '?width=1024&height=1024&seed=' +
-      seed +
-      '&nologo=true&model=flux';
+    if (geminiResult) {
+      return Response.json({
+        imageUrl: geminiResult,
+        engine: 'gemini',
+        usedPrompt: betterPrompt,
+        credits: result.remaining_credits,
+        plan: result.current_plan
+      });
+    }
 
     return Response.json({
-      imageUrl,
+      imageUrl: pollinationsUrl(betterPrompt),
+      engine: 'pollinations',
       usedPrompt: betterPrompt,
       credits: result.remaining_credits,
-      plan: result.current_plan,
-      cost: IMAGE_COST
+      plan: result.current_plan
     });
 
   } catch (e) {
-    return Response.json({
-      error: 'خطای سرور | ' + (e?.message || 'نامعلوم')
-    }, { status: 500 });
+    return Response.json({ error: 'خطای سرور | ' + (e?.message || 'نامعلوم') }, { status: 500 });
   }
 }
