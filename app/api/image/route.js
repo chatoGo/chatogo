@@ -3,7 +3,7 @@ export const dynamic = 'force-dynamic';
 import { createClient } from '@supabase/supabase-js';
 
 const IMAGE_COST = 3;
-const TRANSLATE_MODEL = 'gemini-3.5-flash-lite';
+const PROMPT_MODEL = 'gemini-3.5-flash-lite';
 
 function admin() {
   return createClient(
@@ -19,27 +19,24 @@ async function getUser(token) {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     { auth: { persistSession: false } }
   );
-
   const { data, error } = await db.auth.getUser(token);
-
   if (error || !data?.user) return null;
-
   return data.user;
 }
 
-function hasPersian(text) {
-  return /[\u0600-\u06FF]/.test(text);
-}
-
-async function translateToEnglish(text) {
-  if (!hasPersian(text)) return text;
+async function buildPrompt(text) {
   if (!process.env.GEMINI_API_KEY) return text;
 
   const instruction =
-    'Translate this image description into a short, vivid English prompt for an image generator. ' +
-    'Keep every detail and object from the original. Do not add new subjects. ' +
-    'Return ONLY the English prompt, nothing else.\n\n' +
-    'Description: ' + text;
+    'You are an expert prompt writer for a photorealistic AI image generator.\n' +
+    'Rewrite the user description (it may be Persian) into ONE detailed English prompt of 40 to 70 words.\n' +
+    'Rules:\n' +
+    '1. Keep every subject and object the user mentioned. Do not add new main subjects.\n' +
+    '2. Make the main subject large in the frame (medium shot or close-up), unless the user clearly asks for a wide or far view.\n' +
+    '3. If there is a person, describe the face clearly: sharp detailed face, clear eyes, natural skin texture, visible expression.\n' +
+    '4. Add lighting, background, camera and style details that fit the description.\n' +
+    '5. Return ONLY the prompt text. No quotes, no explanations.\n\n' +
+    'User description: ' + text;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
@@ -47,7 +44,7 @@ async function translateToEnglish(text) {
   try {
     const url =
       'https://generativelanguage.googleapis.com/v1beta/models/' +
-      TRANSLATE_MODEL +
+      PROMPT_MODEL +
       ':generateContent';
 
     const res = await fetch(url, {
@@ -72,7 +69,7 @@ async function translateToEnglish(text) {
 
     if (!out) return text;
 
-    return out.replace(/^["'`]+|["'`]+$/g, '').slice(0, 600);
+    return out.replace(/^["'`]+|["'`]+$/g, '').slice(0, 700);
   } catch (e) {
     return text;
   } finally {
@@ -85,7 +82,7 @@ export async function GET() {
     ok: true,
     type: 'image',
     cost: IMAGE_COST,
-    translate: !!process.env.GEMINI_API_KEY,
+    promptAI: !!process.env.GEMINI_API_KEY,
     supabase: !!process.env.SUPABASE_SERVICE_ROLE_KEY
   });
 }
@@ -142,11 +139,11 @@ export async function POST(request) {
       }, { status: 402 });
     }
 
-    const englishPrompt = await translateToEnglish(prompt);
+    const betterPrompt = await buildPrompt(prompt);
 
     const finalPrompt =
-      englishPrompt +
-      ', high quality, detailed, sharp focus, cinematic lighting';
+      betterPrompt +
+      ', masterpiece, ultra detailed, sharp focus, high resolution, professional photography, 8k';
 
     const encoded = encodeURIComponent(finalPrompt);
     const seed = Math.floor(Math.random() * 1000000000);
@@ -160,7 +157,7 @@ export async function POST(request) {
 
     return Response.json({
       imageUrl,
-      usedPrompt: englishPrompt,
+      usedPrompt: betterPrompt,
       credits: result.remaining_credits,
       plan: result.current_plan,
       cost: IMAGE_COST
