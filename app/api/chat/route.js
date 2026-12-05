@@ -1,22 +1,42 @@
 export const dynamic = 'force-dynamic';
 
+import { createClient } from '@supabase/supabase-js';
+
 const DEFAULT_MODEL = 'gemini-3.8-flash';
 const BACKUP_MODEL = 'gemini-3.5-flash-lite';
 const TIME_LIMIT = 9000;
 
 const MODELS = {
-  'gemini-3.8-flash': 'ChatoGo Flash',
-  'gemini-3.5-flash-lite': 'ChatoGo Lite',
-  'gemini-2.5-pro': 'ChatoGo Pro',
-  'gemma-4-31b-it': 'Gemma 4'
+  'gemini-3.8-flash': { name: 'ChatoGo Flash', cost: 1 },
+  'gemini-3.5-flash-lite': { name: 'ChatoGo Lite', cost: 1 },
+  'gemma-4-31b-it': { name: 'Gemma 4', cost: 2 },
+  'gemini-2.5-pro': { name: 'ChatoGo Pro', cost: 3 }
 };
+
+function admin() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    { auth: { persistSession: false } }
+  );
+}
+
+async function getUser(token) {
+  const db = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    { auth: { persistSession: false } }
+  );
+  const { data, error } = await db.auth.getUser(token);
+  if (error || !data?.user) return null;
+  return data.user;
+}
 
 export async function GET() {
   return Response.json({
     ok: true,
     key: !!process.env.GEMINI_API_KEY,
-    default: DEFAULT_MODEL,
-    backup: BACKUP_MODEL,
+    supabase: !!process.env.SUPABASE_SERVICE_ROLE_KEY,
     models: Object.keys(MODELS)
   });
 }
@@ -90,8 +110,19 @@ function getText(r) {
 export async function POST(request) {
   const start = Date.now();
   try {
-    if (!process.env.GEMINI_API_KEY) {
-      return Response.json({ error: 'کلید هوش مصنوعی روی سرور پیدا نشد' }, { status: 500 });
+    if (!process.env.GEMINI_API_KEY || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      return Response.json({ error: 'سرور درست تنظیم نشده' }, { status: 500 });
+    }
+
+    const authHeader = request.headers.get('authorization') || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+    if (!token) {
+      return Response.json({ error: 'برای چت اول وارد شو', needLogin: true }, { status: 401 });
+    }
+
+    const user = await getUser(token);
+    if (!user) {
+      return Response.json({ error: 'نشست منقضی شده. دوباره وارد شو.', needLogin: true }, { status: 401 });
     }
 
     const body = await request.json();
@@ -101,13 +132,38 @@ export async function POST(request) {
     }
 
     const model = MODELS[body.model] ? body.model : DEFAULT_MODEL;
+    const cost = MODELS[model].cost;
+
+    const db = admin();
+    const { data: rows, error: rpcError } = await db.rpc('consume_credits', {
+      p_user_id: user.id,
+      p_cost: cost
+    });
+
+    if (rpcError) {
+      return Response.json({ error: 'خطا در بررسی کردیت' }, { status: 500 });
+    }
+
+    const result = Array.isArray(rows) ? rows[0] : rows;
+
+    if (!result || !result.success) {
+      return Response.json({
+        error: result?.error_message || 'کردیت کافی نداری',
+        credits: result?.remaining_credits ?? 0,
+        plan: result?.current_plan || 'free',
+        outOfCredits: true
+      }, { status: 402 });
+    }
+
+    const creditsAfter = result.remaining_credits;
+    const plan = result.current_plan;
 
     const history = Array.isArray(body.history) ? body.history.slice(-12) : [];
     const contents = [];
     for (const h of history) {
       const role = h.role === 'ai' ? 'model' : 'user';
-      const text = (h.text || '').trim();
-      if (text) contents.push({ role: role, parts: [{ text: text }] });
+      const t = (h.text || '').trim();
+      if (t) contents.push({ role, parts: [{ text: t }] });
     }
     contents.push({ role: 'user', parts: [{ text: message }] });
 
@@ -124,27 +180,25 @@ export async function POST(request) {
     }
 
     const text = getText(r);
+
     if (r.ok && text) {
-      return Response.json({ reply: text, model: used, fallback: used !== model });
+      return Response.json({ reply: text, credits: creditsAfter, plan, model: used, fallback: used !== model });
     }
+
+    await db.from('profiles').update({ credits: creditsAfter + cost }).eq('id', user.id);
 
     if (r.timeout) {
-      return Response.json({ error: 'هوش مصنوعی دیر جواب داد. دوباره بفرست یا از منو ChatoGo Lite رو انتخاب کن.' }, { status: 504 });
+      return Response.json({ error: 'هوش مصنوعی دیر جواب داد. کردیتت برنگشت، دوباره بفرست.', credits: creditsAfter + cost, plan, refunded: true }, { status: 504 });
     }
     if (r.status === 503) {
-      return Response.json({ error: 'سرور هوش مصنوعی الان شلوغه. چند ثانیه دیگه دوباره بفرست.' }, { status: 503 });
+      return Response.json({ error: 'سرور هوش مصنوعی شلوغه. کردیتت برگشت، چند لحظه دیگه بفرست.', credits: creditsAfter + cost, plan, refunded: true }, { status: 503 });
     }
     if (r.status === 429) {
-      return Response.json({ error: 'تعداد درخواست‌ها زیاد شد. یه دقیقه صبر کن و دوباره بفرست.' }, { status: 429 });
-    }
-    if (r.ok) {
-      const cand = r.data?.candidates?.[0];
-      const reason = cand?.finishReason || r.data?.promptFeedback?.blockReason || 'نامعلوم';
-      return Response.json({ error: 'جواب خالی برگشت | دلیل: ' + reason }, { status: 500 });
+      return Response.json({ error: 'درخواست‌ها زیاد شد. کردیتت برگشت، یه دقیقه صبر کن.', credits: creditsAfter + cost, plan, refunded: true }, { status: 429 });
     }
 
-    const msg = r.data?.error?.message || (r.raw ? r.raw.slice(0, 200) : 'بدون توضیح');
-    return Response.json({ error: 'کد ' + r.status + ' | ' + msg }, { status: 500 });
+    const msg = r.data?.error?.message || (r.raw ? r.raw.slice(0, 160) : 'نامعلوم');
+    return Response.json({ error: 'خطای هوش مصنوعی. کردیتت برگشت. ' + msg, credits: creditsAfter + cost, plan, refunded: true }, { status: 500 });
 
   } catch (e) {
     return Response.json({ error: 'خطای سرور | ' + (e?.message || 'نامعلوم') }, { status: 500 });
