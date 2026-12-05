@@ -1,0 +1,1 @@
+export const metadata = { title: 'ChatoGo', description: 'دستیار هوش مصنوعی رایگان' }; export default function RootLayout({ children }) { return ( <html lang="fa" dir="rtl"><body style={{margin:0}}>{children}</body></html> ); }
