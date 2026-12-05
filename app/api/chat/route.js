@@ -1,4 +1,8 @@
+export const dynamic = 'force-dynamic';
+
 const DEFAULT_MODEL = 'gemini-3.8-flash';
+const BACKUP_MODEL = 'gemini-3.5-flash-lite';
+const TIME_LIMIT = 9000;
 
 const MODELS = {
   'gemini-3.8-flash': 'ChatoGo Flash',
@@ -12,6 +16,7 @@ export async function GET() {
     ok: true,
     key: !!process.env.GEMINI_API_KEY,
     default: DEFAULT_MODEL,
+    backup: BACKUP_MODEL,
     models: Object.keys(MODELS)
   });
 }
@@ -32,7 +37,7 @@ function buildSystemText() {
     'هر وقت درباره تاریخ، سال، ماه یا روز امروز پرسیدند، دقیقاً از همین تاریخ استفاده کن و هرگز تاریخ دیگری نگو.';
 }
 
-async function callGemini(model, contents) {
+async function callGemini(model, contents, ms) {
   const sys = buildSystemText();
   let body;
 
@@ -51,19 +56,30 @@ async function callGemini(model, contents) {
     };
   }
 
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': process.env.GEMINI_API_KEY
-    },
-    body: JSON.stringify(body)
-  });
-  const raw = await res.text();
-  let data = null;
-  try { data = JSON.parse(raw); } catch (e) {}
-  return { status: res.status, ok: res.ok, data, raw };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+
+  try {
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': process.env.GEMINI_API_KEY
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+    const raw = await res.text();
+    let data = null;
+    try { data = JSON.parse(raw); } catch (e) {}
+    return { status: res.status, ok: res.ok, data, raw, timeout: false };
+  } catch (e) {
+    const isTimeout = e?.name === 'AbortError';
+    return { status: isTimeout ? 408 : 0, ok: false, data: null, raw: e?.message || '', timeout: isTimeout };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function getText(r) {
@@ -72,6 +88,7 @@ function getText(r) {
 }
 
 export async function POST(request) {
+  const start = Date.now();
   try {
     if (!process.env.GEMINI_API_KEY) {
       return Response.json({ error: 'کلید هوش مصنوعی روی سرور پیدا نشد' }, { status: 500 });
@@ -95,32 +112,39 @@ export async function POST(request) {
     contents.push({ role: 'user', parts: [{ text: message }] });
 
     let used = model;
-    let r = await callGemini(model, contents);
+    const firstTime = model === BACKUP_MODEL ? 8500 : 6000;
+    let r = await callGemini(model, contents, firstTime);
 
-    if (model !== DEFAULT_MODEL && (!r.ok || !getText(r))) {
-      used = DEFAULT_MODEL;
-      r = await callGemini(DEFAULT_MODEL, contents);
-    } else if (r.status === 429 || r.status === 503) {
-      await new Promise(res => setTimeout(res, 2500));
-      r = await callGemini(DEFAULT_MODEL, contents);
-    }
-
-    if (!r.ok) {
-      if (r.status === 429) {
-        return Response.json({ error: 'تعداد درخواست‌ها زیاد شد. چند ثانیه صبر کن و دوباره بفرست.' }, { status: 429 });
+    if ((!r.ok || !getText(r)) && model !== BACKUP_MODEL) {
+      const left = TIME_LIMIT - (Date.now() - start);
+      if (left > 1500) {
+        used = BACKUP_MODEL;
+        r = await callGemini(BACKUP_MODEL, contents, left);
       }
-      const msg = r.data?.error?.message || r.raw?.slice(0, 200) || 'بدون توضیح';
-      return Response.json({ error: 'کد ' + r.status + ' | ' + msg }, { status: 500 });
     }
 
     const text = getText(r);
-    if (text) {
+    if (r.ok && text) {
       return Response.json({ reply: text, model: used, fallback: used !== model });
     }
 
-    const cand = r.data?.candidates?.[0];
-    const reason = cand?.finishReason || r.data?.promptFeedback?.blockReason || 'نامعلوم';
-    return Response.json({ error: 'جواب خالی برگشت | دلیل: ' + reason }, { status: 500 });
+    if (r.timeout) {
+      return Response.json({ error: 'هوش مصنوعی دیر جواب داد. دوباره بفرست یا از منو ChatoGo Lite رو انتخاب کن.' }, { status: 504 });
+    }
+    if (r.status === 503) {
+      return Response.json({ error: 'سرور هوش مصنوعی الان شلوغه. چند ثانیه دیگه دوباره بفرست.' }, { status: 503 });
+    }
+    if (r.status === 429) {
+      return Response.json({ error: 'تعداد درخواست‌ها زیاد شد. یه دقیقه صبر کن و دوباره بفرست.' }, { status: 429 });
+    }
+    if (r.ok) {
+      const cand = r.data?.candidates?.[0];
+      const reason = cand?.finishReason || r.data?.promptFeedback?.blockReason || 'نامعلوم';
+      return Response.json({ error: 'جواب خالی برگشت | دلیل: ' + reason }, { status: 500 });
+    }
+
+    const msg = r.data?.error?.message || (r.raw ? r.raw.slice(0, 200) : 'بدون توضیح');
+    return Response.json({ error: 'کد ' + r.status + ' | ' + msg }, { status: 500 });
 
   } catch (e) {
     return Response.json({ error: 'خطای سرور | ' + (e?.message || 'نامعلوم') }, { status: 500 });
