@@ -14,14 +14,15 @@ export default function Chat() {
   async function send() {
     const text = input.trim();
     if (!text || loading) return;
-    setMessages(m => [...m, { role: 'user', text }]);
+    const newMessages = [...messages, { role: 'user', text }];
+    setMessages(newMessages);
     setInput('');
     setLoading(true);
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text })
+        body: JSON.stringify({ message: text, history: messages })
       });
       const data = await res.json();
       const answer = data.reply || ('خطا: ' + (data.error || 'نامشخص'));
@@ -41,17 +42,25 @@ export default function Chat() {
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '16px' }}>
         {messages.length === 0 && (
-          <p style={{ textAlign: 'center', opacity: 0.5, marginTop: '40px' }}>سلام! هر سوالی داری بپرس</p>
+          <div style={{ textAlign: 'center', marginTop: '60px', opacity: 0.6 }}>
+            <p style={{ fontSize: '32px', margin: 0 }}>👋</p>
+            <p style={{ fontSize: '16px', marginTop: '12px' }}>سلام! من ChatoGo هستم</p>
+            <p style={{ fontSize: '14px', opacity: 0.7 }}>هر سوالی داری بپرس</p>
+          </div>
         )}
         {messages.map((m, i) => (
-          <div key={i} style={{ display: 'flex', justifyContent: m.role === 'user' ? 'flex-start' : 'flex-end', marginBottom: '12px' }}>
-            <div style={{ maxWidth: '85%', padding: '10px 14px', borderRadius: '14px', background: m.role === 'user' ? '#6B3FE7' : '#1f1f3d', whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: '15px' }}>
+          <div key={i} style={{ display: 'flex', justifyContent: m.role === 'user' ? 'flex-end' : 'flex-start', marginBottom: '12px' }}>
+            <div style={{ maxWidth: '85%', padding: '10px 14px', borderRadius: '14px', background: m.role === 'user' ? '#6B3FE7' : '#1f1f3d', whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: '15px', direction: 'rtl' }}>
               {m.text}
             </div>
           </div>
         ))}
         {loading && (
-          <p style={{ textAlign: 'left', opacity: 0.6 }}>در حال فکر کردن...</p>
+          <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: '12px' }}>
+            <div style={{ padding: '10px 14px', borderRadius: '14px', background: '#1f1f3d', opacity: 0.7, fontSize: '15px' }}>
+              در حال فکر کردن...
+            </div>
+          </div>
         )}
         <div ref={endRef} />
       </div>
@@ -62,12 +71,12 @@ export default function Chat() {
           onChange={e => setInput(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') send(); }}
           placeholder="پیامت رو بنویس..."
-          style={{ flex: 1, padding: '12px', borderRadius: '12px', border: '1px solid #2a2a4a', background: '#1a1a3e', color: 'white', fontSize: '16px', outline: 'none' }}
+          style={{ flex: 1, padding: '12px', borderRadius: '12px', border: '1px solid #2a2a4a', background: '#1a1a3e', color: 'white', fontSize: '16px', outline: 'none', direction: 'rtl' }}
         />
         <button
           onClick={send}
           disabled={loading}
-          style={{ background: '#6B3FE7', color: 'white', border: 'none', borderRadius: '12px', padding: '0 18px', fontSize: '15px', fontWeight: 'bold', opacity: loading ? 0.5 : 1 }}
+          style={{ background: loading ? '#3d2a8a' : '#6B3FE7', color: 'white', border: 'none', borderRadius: '12px', padding: '0 18px', fontSize: '15px', fontWeight: 'bold', cursor: loading ? 'not-allowed' : 'pointer' }}
         >
           ارسال
         </button>
