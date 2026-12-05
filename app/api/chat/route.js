@@ -1,4 +1,4 @@
-const MODEL = 'gemini-2.0-flash';
+const MODEL = 'gemini-3.8-flash';
 
 export async function GET() {
   return Response.json({ ok: true, key: !!process.env.GEMINI_API_KEY, model: MODEL });
