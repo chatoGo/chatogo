@@ -223,8 +223,7 @@ export default function LoginPage() {
 
         if (error) throw error;
 
-        setMessage('حساب ساخته شد. در حال انتقال به چت...');
-        setTimeout(() => router.push('/chat'), 700);
+        setMessage('لینک تأیید به ایمیلت فرستاده شد. ایمیلت را باز کن و روی لینک بزن، بعد وارد شو. اگر نیامد، پوشه اسپم را چک کن.');
       } else {
         const { error } = await supabase.auth.signInWithPassword({
           email: cleanEmail,
