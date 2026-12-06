@@ -46,7 +46,39 @@ body{margin:0}
   box-shadow:0 10px 25px rgba(107,63,231,.22);
 }
 .logo{font-size:29px;font-weight:900;letter-spacing:-.5px}
-.sub{text-align:center;color:#716c7c;font-size:14px;line-height:2;margin:0 0 20px}
+.sub{text-align:center;color:#716c7c;font-size:14px;line-height:2;margin:0 0 18px}
+.google{
+  width:100%;
+  border:1px solid #eee2d8;
+  background:#fff;
+  border-radius:18px;
+  padding:14px;
+  font-size:15px;
+  font-weight:900;
+  font-family:inherit;
+  color:#201c2c;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:10px;
+  box-shadow:0 10px 26px rgba(40,25,15,.07);
+}
+.google:disabled{opacity:.6}
+.or{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin:16px 0;
+  color:#9a95a6;
+  font-size:12px;
+  font-weight:900;
+}
+.or:before,.or:after{
+  content:'';
+  flex:1;
+  height:1px;
+  background:#f0e4d9;
+}
 .switch{
   display:grid;
   grid-template-columns:1fr 1fr;
@@ -136,8 +168,30 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [isError, setIsError] = useState(false);
+
+  async function loginWithGoogle() {
+    setGoogleLoading(true);
+    setMessage('');
+    setIsError(false);
+
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin + '/chat'
+        }
+      });
+
+      if (error) throw error;
+    } catch (error) {
+      setGoogleLoading(false);
+      setIsError(true);
+      setMessage('ورود با گوگل انجام نشد: ' + (error?.message || 'خطای نامشخص'));
+    }
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -227,6 +281,18 @@ export default function LoginPage() {
           هر روز ۱۵ کردیت رایگان دریافت می‌کنی.
         </p>
 
+        <button className="google" onClick={loginWithGoogle} disabled={googleLoading || loading}>
+          <svg width="20" height="20" viewBox="0 0 24 24">
+            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.76h3.57c2.08-1.92 3.27-4.74 3.27-8.09z"/>
+            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0012 23z"/>
+            <path fill="#FBBC05" d="M5.84 14.11a6.6 6.6 0 010-4.22V7.05H2.18a11 11 0 000 9.9l3.66-2.84z"/>
+            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.05l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z"/>
+          </svg>
+          {googleLoading ? 'در حال انتقال به گوگل...' : 'ورود با حساب گوگل'}
+        </button>
+
+        <div className="or">یا با ایمیل</div>
+
         <div className="switch">
           <button type="button" className={mode === 'login' ? 'sw on' : 'sw'} onClick={() => changeMode('login')}>
             ورود
@@ -266,7 +332,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          <button className="submit" type="submit" disabled={loading}>
+          <button className="submit" type="submit" disabled={loading || googleLoading}>
             {loading
               ? 'کمی صبر کن...'
               : mode === 'signup'
