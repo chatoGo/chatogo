@@ -5,10 +5,10 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
 
 const MODELS = [
-  { id: 'gemini-3.8-flash', name: 'ChatoGo Flash', cost: 1 },
-  { id: 'gemini-3.5-flash-lite', name: 'ChatoGo Lite', cost: 1 },
-  { id: 'gemma-4-31b-it', name: 'Gemma 4', cost: 2 },
-  { id: 'gemini-2.5-pro', name: 'ChatoGo Pro', cost: 3 }
+  { id: 'gemini-3.8-flash', name: 'Google Gemini 3.8 Flash', cost: 1 },
+  { id: 'gemini-3.5-flash-lite', name: 'Google Gemini 3.5 Flash Lite', cost: 1 },
+  { id: 'gemma-4-31b-it', name: 'Google Gemma 4 31B', cost: 2 },
+  { id: 'gemini-2.5-pro', name: 'Google Gemini 2.5 Pro', cost: 3 }
 ];
 
 const TELEGRAM = 'https://t.me/poyan_oGo';
