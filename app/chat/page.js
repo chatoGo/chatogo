@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
+import Markdown from './Markdown';
 
 const MODELS = [
   { id: 'gemini-3.8-flash', name: 'Google Gemini 3.8 Flash', short: 'Gemini 3.8 Flash', cost: 1 },
@@ -389,7 +390,7 @@ export default function ChatPage() {
           {messages.map((m, i) => (
             <div key={i} className={'row ' + (m.role === 'user' ? 'me' : 'ai') + (m.error ? ' err' : '')}>
               <div style={{ maxWidth: '86%' }}>
-                <div className="bub">{m.text}</div>
+                <div className="bub">{m.role === 'ai' && !m.error ? <Markdown text={m.text} /> : m.text}</div>
                 {m.note && <div className="note">{m.note}</div>}
                 {m.outOfCredits && <a className="cta" href={TELEGRAM} target="_blank" rel="noreferrer">تهیه اشتراک ویژه</a>}
               </div>
