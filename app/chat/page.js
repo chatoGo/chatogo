@@ -15,6 +15,7 @@ const MODELS = [
 const TELEGRAM = 'https://t.me/poyan_oGo';
 const STORE_KEY = 'chatogo_chats_v1';
 const ACTIVE_KEY = 'chatogo_active_chat_v1';
+const PENDING = 'chatogo_pending_message';
 
 const IDEAS = [
   'یک متن تبلیغاتی کوتاه برای اینستاگرام بنویس',
@@ -133,6 +134,7 @@ export default function ChatPage() {
 
   const endRef = useRef(null);
   const taRef = useRef(null);
+  const pendingRef = useRef('');
 
   function save(list, activeId) {
     localStorage.setItem(STORE_KEY, JSON.stringify(list.slice(0, 40)));
@@ -164,9 +166,30 @@ export default function ChatPage() {
       try { list = JSON.parse(localStorage.getItem(STORE_KEY) || '[]'); } catch (e) { list = []; }
       if (!Array.isArray(list) || list.length === 0) list = [emptyChat()];
 
-      let active = localStorage.getItem(ACTIVE_KEY);
-      if (!active || !list.some(c => c.id === active)) active = list[0].id;
-      const cur = list.find(c => c.id === active);
+      let pending = '';
+      try {
+        pending = (localStorage.getItem(PENDING) || '').trim();
+        localStorage.removeItem(PENDING);
+      } catch (e) {}
+
+      let active;
+
+      if (pending) {
+        const first = list[0];
+        if (first && Array.isArray(first.messages) && first.messages.length === 0) {
+          active = first.id;
+        } else {
+          const fresh = emptyChat();
+          list = [fresh, ...list];
+          active = fresh.id;
+        }
+        pendingRef.current = pending;
+      } else {
+        active = localStorage.getItem(ACTIVE_KEY);
+        if (!active || !list.some(c => c.id === active)) active = list[0].id;
+      }
+
+      const cur = list.find(c => c.id === active) || list[0];
 
       setChats(list);
       setCurrentId(cur.id);
@@ -175,6 +198,13 @@ export default function ChatPage() {
     }
     load();
   }, [router]);
+
+  useEffect(() => {
+    if (!ready || !pendingRef.current) return;
+    const p = pendingRef.current;
+    pendingRef.current = '';
+    send(p);
+  }, [ready]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -377,7 +407,7 @@ export default function ChatPage() {
 
       <main className="body">
         <div className="body-in">
-          {messages.length === 0 && (
+          {messages.length === 0 && !loading && (
             <div className="empty">
               <h2>چی می‌خوای برات انجام بدم؟</h2>
               <p>مدل فعلی: {current.name} · هر پیام {current.cost} کردیت</p>
