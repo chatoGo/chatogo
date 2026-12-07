@@ -278,20 +278,31 @@ export async function POST(request) {
     const betterPrompt = await buildPrompt(prompt);
 
     try {
-      const base64 = await makeImage(betterPrompt);
+            const base64 = await makeImage(betterPrompt);
       const saved = await saveImage(db, user.id, base64, prompt);
 
-      if (saved) {
+      if (saved.ok) {
         trimOld(db, user.id);
         return Response.json({
-          imageUrl: saved.url,
-          imageId: saved.id,
+          imageUrl: saved.row.url,
+          imageId: saved.row.id,
           saved: true,
           engine: 'flux',
           usedPrompt: betterPrompt,
           credits: result.remaining_credits,
           plan: result.current_plan
         });
+      }
+
+      return Response.json({
+        imageUrl: 'data:image/jpeg;base64,' + base64,
+        saved: false,
+        saveError: saved.reason,
+        engine: 'flux',
+        usedPrompt: betterPrompt,
+        credits: result.remaining_credits,
+        plan: result.current_plan
+      });
       }
 
       return Response.json({
