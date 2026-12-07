@@ -34,7 +34,7 @@ body{margin:0}
 .pro{background:#6B3FE7;color:#fff;border-radius:999px;padding:7px 10px;font-size:12px;font-weight:900}
 .icon{width:38px;height:38px;border-radius:12px;border:1px solid #eee2d8;background:#fff;display:grid;place-items:center;color:#3a3446;padding:0}
 .sub{max-width:860px;margin:0 auto;padding:0 14px 10px;display:flex;gap:8px}
-.tab{text-decoration:none;border:1px solid #eee2d8;background:#fff;color:#4a4458;border-radius:14px;padding:11px 14px;font-size:13px;font-weight:800;flex:1;text-align:center}
+.tab{text-decoration:none;border:1px solid #eee2d8;background:#fff;color:#4a4458;border-radius:14px;padding:11px 12px;font-size:13px;font-weight:800;flex:1;text-align:center}
 .tab.on{background:#6B3FE7;color:#fff;border-color:#6B3FE7}
 .body{flex:1}
 .body-in{max-width:860px;margin:0 auto;padding:18px 14px 30px}
@@ -359,7 +359,8 @@ export default function ImagePage() {
 
         <div className="sub">
           <a className="tab" href="/chat">چت</a>
-          <span className="tab on">ساخت عکس</span>
+          <span className="tab on">عکس</span>
+          <a className="tab" href="/account">حساب</a>
           <a className="tab" href={TELEGRAM} target="_blank" rel="noreferrer">اشتراک</a>
         </div>
       </header>
