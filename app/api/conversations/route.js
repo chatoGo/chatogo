@@ -154,8 +154,15 @@ export async function POST(request) {
       { error: 'خطای سرور در ساخت گفتگو' },
       { status: 500 }
     );
-  }
+  if (error) {
+  return Response.json(
+    {
+      error: 'گفتگو ذخیره نشد: ' + error.message
+    },
+    { status: 500 }
+  );
 }
+
 
 export async function PUT(request) {
   try {
