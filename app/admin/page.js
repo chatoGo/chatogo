@@ -19,7 +19,6 @@ body{margin:0}
 .card{background:#fff;border:1px solid #f0e8df;border-radius:24px;padding:16px;box-shadow:0 18px 50px rgba(60,35,20,.08);margin-bottom:14px}
 .label{display:block;font-size:13px;font-weight:900;color:#3b3547;margin:0 0 8px}
 .input{width:100%;border:1px solid #eee2d8;background:#fff;border-radius:16px;padding:14px;font-size:16px;outline:none;color:#18181f;font-family:inherit;direction:ltr;text-align:left}
-.input:focus{border-color:#cfc0ff}
 .btn{width:100%;margin-top:12px;border:0;border-radius:16px;background:#6B3FE7;color:#fff;padding:14px;font-size:15px;font-weight:900;font-family:inherit}
 .btn:disabled{background:#d8cdf5}
 .msg{border-radius:16px;padding:12px 13px;font-size:14px;line-height:1.9;margin-top:12px}
@@ -40,20 +39,17 @@ body{margin:0}
 .act:disabled{opacity:.5}
 .none{text-align:center;color:#9a95a6;font-size:13px;padding:18px;line-height:2}
 .load{height:100dvh;display:grid;place-items:center;color:#6b6676;font-family:sans-serif;background:#fff7ee}
-.deny{max-width:420px;margin:60px auto;background:#fff;border:1px solid #ffd9d9;border-radius:24px;padding:24px;text-align:center}
-.deny h2{color:#b02a2a;font-size:20px;margin:0 0 10px}
-.deny p{color:#75707f;font-size:14px;line-height:2;margin:0 0 16px}
+.deny{max-width:460px;margin:40px auto;background:#fff;border:1px solid #ffd9d9;border-radius:24px;padding:22px;text-align:center}
+.deny h2{color:#b02a2a;font-size:19px;margin:0 0 12px}
+.deny p{color:#75707f;font-size:13px;line-height:2;margin:0 0 10px}
+.box{background:#fff7ee;border:1px solid #f3e6d8;border-radius:14px;padding:11px;margin:12px 0;font-size:12px;direction:ltr;text-align:left;word-break:break-all;color:#332d40;line-height:1.8}
 @media(max-width:480px){.stats{grid-template-columns:1fr}.acts{grid-template-columns:1fr}}
 `;
 
 function dateText(iso) {
   if (!iso) return 'بدون انقضا';
   try {
-    return new Intl.DateTimeFormat('fa-IR', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    }).format(new Date(iso));
+    return new Intl.DateTimeFormat('fa-IR', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(iso));
   } catch (e) {
     return '';
   }
@@ -64,6 +60,7 @@ export default function AdminPage() {
 
   const [ready, setReady] = useState(false);
   const [allowed, setAllowed] = useState(false);
+  const [debug, setDebug] = useState(null);
   const [stats, setStats] = useState(null);
   const [email, setEmail] = useState('');
   const [users, setUsers] = useState([]);
@@ -97,7 +94,9 @@ export default function AdminPage() {
     let out = {};
     try {
       out = JSON.parse(raw);
-    } catch (e) {}
+    } catch (e) {
+      out = { error: 'پاسخ نامفهوم از سرور' };
+    }
 
     return out;
   }
@@ -117,6 +116,12 @@ export default function AdminPage() {
         setStats(out.stats);
       } else {
         setAllowed(false);
+        setDebug({
+          error: out?.error || 'بدون پیام',
+          signedInEmail: out?.signedInEmail || '',
+          adminEmail: out?.adminEmail || '',
+          browserEmail: data.session.user.email || ''
+        });
       }
 
       setReady(true);
@@ -139,9 +144,7 @@ export default function AdminPage() {
     setIsError(false);
     setUsers([]);
 
-    const out = await api('?action=search&email=' + encodeURIComponent(clean), {
-      method: 'GET'
-    });
+    const out = await api('?action=search&email=' + encodeURIComponent(clean), { method: 'GET' });
 
     if (out?.error) {
       setIsError(true);
@@ -189,7 +192,18 @@ export default function AdminPage() {
         <style dangerouslySetInnerHTML={{ __html: css }} />
         <div className="deny">
           <h2>دسترسی ندارید</h2>
-          <p>این صفحه فقط برای مدیر سایت است.</p>
+          <p>اطلاعات زیر را برای بررسی بفرست:</p>
+
+          <div className="box">
+            پیام سرور: {debug?.error || '-'}
+            <br />
+            ایمیل در مرورگر: {debug?.browserEmail || '-'}
+            <br />
+            ایمیل دیده‌شده در سرور: {debug?.signedInEmail || '-'}
+            <br />
+            ایمیل ادمین در کد: {debug?.adminEmail || '-'}
+          </div>
+
           <a className="back" href="/chat">بازگشت به چت</a>
         </div>
       </main>
@@ -239,15 +253,11 @@ export default function AdminPage() {
             {searching ? 'در حال جستجو...' : 'جستجو'}
           </button>
 
-          {message && (
-            <div className={isError ? 'msg err' : 'msg ok'}>{message}</div>
-          )}
+          {message && <div className={isError ? 'msg err' : 'msg ok'}>{message}</div>}
         </div>
 
         {users.length === 0 && !searching && (
-          <div className="none">
-            بخشی از ایمیل کاربر را بنویس و جستجو کن
-          </div>
+          <div className="none">بخشی از ایمیل کاربر را بنویس و جستجو کن</div>
         )}
 
         {users.map(u => (
@@ -259,14 +269,10 @@ export default function AdminPage() {
                 {u.profile?.plan === 'pro' ? 'ویژه' : 'رایگان'}
               </span>
 
-              <span className="tag credits">
-                {u.profile?.credits ?? 0} کردیت
-              </span>
+              <span className="tag credits">{u.profile?.credits ?? 0} کردیت</span>
 
               {u.profile?.plan === 'pro' && (
-                <span className="tag date">
-                  تا {dateText(u.profile?.plan_expires_at)}
-                </span>
+                <span className="tag date">تا {dateText(u.profile?.plan_expires_at)}</span>
               )}
             </div>
 
@@ -276,12 +282,12 @@ export default function AdminPage() {
                 disabled={working === u.id + 'set_pro'}
                 onClick={() => doAction(u.id, 'set_pro', { days: 30 })}
               >
-                {working === u.id + 'set_pro' ? 'صبر کن...' : 'ویژه ۳۰ روزه'}
+                ویژه ۳۰ روزه
               </button>
 
               <button
                 className="act"
-                disabled={working === u.id + 'set_pro90'}
+                disabled={working === u.id + 'set_pro'}
                 onClick={() => doAction(u.id, 'set_pro', { days: 90 })}
               >
                 ویژه ۹۰ روزه
