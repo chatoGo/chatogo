@@ -67,6 +67,8 @@ body{margin:0}
 .dot:nth-child(2){animation-delay:.18s}
 .dot:nth-child(3){animation-delay:.36s}
 @keyframes b{0%,60%,100%{opacity:.3}30%{opacity:1;transform:translateY(-4px)}}
+.cursor{display:inline-block;width:8px;height:16px;background:#6B3FE7;border-radius:2px;margin-top:4px;animation:c 1s infinite}
+@keyframes c{0%,50%{opacity:1}51%,100%{opacity:0}}
 .foot{border-top:1px solid #f0e6dc;background:rgba(255,255,255,.9)}
 .foot-in{max-width:860px;margin:0 auto;padding:12px 14px}
 .box{background:#fff;border:1px solid #f0e8df;border-radius:24px;box-shadow:0 18px 50px rgba(60,35,20,.1);padding:10px 12px;display:flex;align-items:flex-end;gap:9px}
@@ -124,6 +126,7 @@ export default function ChatPage() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [streamText, setStreamText] = useState('');
   const [menu, setMenu] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState(null);
   const [saveError, setSaveError] = useState('');
@@ -247,8 +250,8 @@ export default function ChatPage() {
   }, [ready]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, loading]);
+    endRef.current?.scrollIntoView({ behavior: streamText ? 'auto' : 'smooth' });
+  }, [messages, loading, streamText]);
 
   function grow() {
     const el = taRef.current;
@@ -385,6 +388,47 @@ export default function ChatPage() {
     await loadChats();
   }
 
+  async function readStream(res) {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    let text = '';
+    let fallback = false;
+    let error = '';
+
+    function handle(line) {
+      if (!line || !line.trim()) return;
+      let ev;
+      try {
+        ev = JSON.parse(line);
+      } catch (e) {
+        return;
+      }
+
+      if (typeof ev.credits === 'number') setCredits(ev.credits);
+      if (ev.plan) setPlan(ev.plan);
+
+      if (ev.type === 'chunk') text += ev.text || '';
+      if (ev.type === 'done') fallback = !!ev.fallback;
+      if (ev.type === 'error') error = ev.error || 'خطای نامشخص';
+    }
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      lines.forEach(handle);
+
+      setStreamText(text);
+    }
+
+    handle(buf);
+    return { text, fallback, error };
+  }
+
   async function send(preset) {
     const text = (preset !== undefined ? preset : input).trim();
     if (!text || loading) return;
@@ -395,6 +439,7 @@ export default function ChatPage() {
     setMessages(withUser);
     setInput('');
     setLoading(true);
+    setStreamText('');
 
     if (taRef.current) taRef.current.style.height = 'auto';
 
@@ -413,36 +458,44 @@ export default function ChatPage() {
           'Content-Type': 'application/json',
           Authorization: 'Bearer ' + t
         },
-        body: JSON.stringify({ message: text, history, model })
+        body: JSON.stringify({ message: text, history, model, stream: true })
       });
 
-      const raw = await res.text();
-      let out = {};
-      try {
-        out = JSON.parse(raw);
-      } catch (e) {}
+      const type = res.headers.get('content-type') || '';
 
-      if (typeof out.credits === 'number') setCredits(out.credits);
-      if (out.plan) setPlan(out.plan);
+      if (res.ok && res.body && type.includes('ndjson')) {
+        const result = await readStream(res);
 
-      if (out.needLogin) {
-        router.replace('/login');
-        return;
-      }
-
-      if (out.reply) {
-        const note = out.fallback ? 'مدل انتخابی شلوغ بود، مدل سریع‌تر جواب داد' : '';
-        finalMessages = [...withUser, { role: 'ai', text: out.reply, note }];
+        if (result.text.trim()) {
+          const note = result.fallback ? 'مدل انتخابی شلوغ بود، مدل سریع‌تر جواب داد' : '';
+          finalMessages = [...withUser, { role: 'ai', text: result.text, note }];
+        } else {
+          finalMessages = [...withUser, { role: 'ai', text: result.error || 'خطای نامشخص', error: true }];
+        }
       } else {
-        finalMessages = [
-          ...withUser,
-          {
-            role: 'ai',
-            text: out.error || 'خطای نامشخص',
-            error: true,
-            outOfCredits: !!out.outOfCredits
-          }
-        ];
+        const raw = await res.text();
+        let out = {};
+        try {
+          out = JSON.parse(raw);
+        } catch (e) {}
+
+        if (typeof out.credits === 'number') setCredits(out.credits);
+        if (out.plan) setPlan(out.plan);
+
+        if (out.needLogin) {
+          router.replace('/login');
+          return;
+        }
+
+        if (out.reply) {
+          const note = out.fallback ? 'مدل انتخابی شلوغ بود، مدل سریع‌تر جواب داد' : '';
+          finalMessages = [...withUser, { role: 'ai', text: out.reply, note }];
+        } else {
+          finalMessages = [
+            ...withUser,
+            { role: 'ai', text: out.error || 'خطای نامشخص', error: true, outOfCredits: !!out.outOfCredits }
+          ];
+        }
       }
     } catch (e) {
       finalMessages = [
@@ -451,6 +504,7 @@ export default function ChatPage() {
       ];
     }
 
+    setStreamText('');
     setMessages(finalMessages);
     setLoading(false);
 
@@ -624,7 +678,18 @@ export default function ChatPage() {
             </div>
           ))}
 
-          {loading && (
+          {loading && streamText && (
+            <div className="row ai">
+              <div style={{ maxWidth: '86%' }}>
+                <div className="bub">
+                  <Markdown text={streamText} />
+                  <span className="cursor" />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {loading && !streamText && (
             <div className="row ai">
               <div className="bub" style={{ padding: 0 }}>
                 <div className="typing">
