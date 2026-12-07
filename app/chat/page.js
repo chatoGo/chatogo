@@ -28,19 +28,26 @@ body{margin:0}
 .app{height:100dvh;display:flex;flex-direction:column;font-family:sans-serif;color:#18181f;background:radial-gradient(circle at 18% 12%,rgba(107,63,231,.12),transparent 26%),radial-gradient(circle at 82% 72%,rgba(255,185,122,.2),transparent 28%),linear-gradient(180deg,#fff 0%,#fff7ee 100%)}
 .bar{border-bottom:1px solid #f0e6dc;background:rgba(255,255,255,.86);backdrop-filter:blur(12px)}
 .bar-in{max-width:860px;margin:0 auto;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.start{display:flex;align-items:center;gap:8px}
+.bar-right{display:flex;align-items:center;gap:8px}
+.bar-left{display:flex;align-items:center;gap:7px;position:relative}
 .brand{display:flex;align-items:center;gap:8px;text-decoration:none;color:#111}
 .mark{width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,#6B3FE7,#ff8a3d);display:grid;place-items:center}
 .logo{font-size:20px;font-weight:900}
-.end{display:flex;align-items:center;gap:7px}
 .chip{border-radius:999px;padding:7px 11px;font-size:12px;font-weight:900;background:#e9fff2;color:#129653;white-space:nowrap}
 .chip.low{background:#ffefef;color:#d93a3a}
 .pro{background:#6B3FE7;color:#fff;border-radius:999px;padding:7px 10px;font-size:12px;font-weight:900}
-.icon{width:38px;height:38px;border-radius:12px;border:1px solid #eee2d8;background:#fff;display:grid;place-items:center;color:#3a3446;padding:0}
-.sub{max-width:860px;margin:0 auto;padding:0 14px 10px;display:flex;gap:8px}
+.icon{width:38px;height:38px;border-radius:12px;border:1px solid #eee2d8;background:#fff;display:grid;place-items:center;color:#3a3446;padding:0;flex-shrink:0}
+.sub{max-width:860px;margin:0 auto;padding:0 14px 10px;display:flex;gap:8px;align-items:center}
 .sel{flex:1;min-width:0;appearance:none;border:1px solid #eee2d8;background:#fff;color:#201c2c;border-radius:14px;padding:11px 12px;font-size:14px;font-weight:700;font-family:inherit}
-.tab{text-decoration:none;border:1px solid #eee2d8;background:#fff;color:#4a4458;border-radius:14px;padding:11px 12px;font-size:13px;font-weight:800;white-space:nowrap}
+.tab{text-decoration:none;border:1px solid #eee2d8;background:#fff;color:#4a4458;border-radius:14px;padding:11px 14px;font-size:13px;font-weight:800;white-space:nowrap}
 .tab.on{background:#6B3FE7;color:#fff;border-color:#6B3FE7}
+.dot-wrap{position:relative}
+.dot-btn{width:38px;height:38px;border-radius:12px;border:1px solid #eee2d8;background:#fff;display:grid;place-items:center;color:#3a3446;padding:0}
+.dot-menu{position:absolute;top:46px;left:0;min-width:170px;background:#fff;border:1px solid #f0e8df;border-radius:18px;box-shadow:0 16px 48px rgba(40,25,15,.14);z-index:30;overflow:hidden;display:none}
+.dot-menu.open{display:block}
+.dot-item{display:block;width:100%;text-align:right;padding:13px 16px;font-size:14px;font-weight:800;color:#201c2c;background:transparent;border:0;border-bottom:1px solid #f6efe8;font-family:inherit;text-decoration:none}
+.dot-item:last-child{border-bottom:0}
+.dot-item.red{color:#b02a2a}
 .body{flex:1;overflow-y:auto}
 .body-in{max-width:860px;margin:0 auto;padding:16px 14px}
 .empty{text-align:center;padding:30px 0 10px}
@@ -93,7 +100,6 @@ body{margin:0}
 .dt{display:block;color:#9a95a6;font-size:10px;font-weight:400}
 .del{width:34px;height:34px;border:0;border-radius:11px;background:#fff2f2;color:#d93a3a;display:grid;place-items:center;flex:0 0 auto;padding:0}
 .d-foot{padding:12px 16px 18px;border-top:1px solid #f3ece4;color:#9a95a6;font-size:11px;line-height:1.9;text-align:center}
-.d-foot a{color:#6B3FE7;text-decoration:none;font-weight:900}
 .load{height:100dvh;display:grid;place-items:center;color:#6b6676;font-family:sans-serif;background:#fff7ee}
 @media(max-width:600px){.ideas{grid-template-columns:1fr}.logo{font-size:18px}.empty h2{font-size:21px}}
 `;
@@ -102,9 +108,7 @@ function dateText(iso) {
   try {
     const d = iso ? new Date(iso) : new Date();
     return new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric' }).format(d);
-  } catch (e) {
-    return '';
-  }
+  } catch (e) { return ''; }
 }
 
 function safeTitle(text) {
@@ -129,6 +133,7 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(false);
   const [streamText, setStreamText] = useState('');
   const [menu, setMenu] = useState(false);
+  const [dotMenu, setDotMenu] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState(null);
   const [saveError, setSaveError] = useState('');
 
@@ -136,10 +141,23 @@ export default function ChatPage() {
   const taRef = useRef(null);
   const pendingRef = useRef('');
   const currentRef = useRef(null);
+  const dotRef = useRef(null);
+
+  useEffect(() => { currentRef.current = currentId; }, [currentId]);
 
   useEffect(() => {
-    currentRef.current = currentId;
-  }, [currentId]);
+    function handleClick(e) {
+      if (dotRef.current && !dotRef.current.contains(e.target)) {
+        setDotMenu(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClick);
+    document.addEventListener('touchstart', handleClick);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('touchstart', handleClick);
+    };
+  }, []);
 
   async function token() {
     const { data } = await supabase.auth.getSession();
@@ -148,10 +166,7 @@ export default function ChatPage() {
 
   async function api(path, options) {
     const t = await token();
-    if (!t) {
-      router.replace('/login');
-      return null;
-    }
+    if (!t) { router.replace('/login'); return null; }
 
     const res = await fetch('/api/conversations' + (path || ''), {
       ...options,
@@ -164,15 +179,8 @@ export default function ChatPage() {
 
     const raw = await res.text();
     let out = {};
-    try {
-      out = JSON.parse(raw);
-    } catch (e) {}
-
-    if (out?.needLogin) {
-      router.replace('/login');
-      return null;
-    }
-
+    try { out = JSON.parse(raw); } catch (e) {}
+    if (out?.needLogin) { router.replace('/login'); return null; }
     return out;
   }
 
@@ -187,43 +195,25 @@ export default function ChatPage() {
     async function load() {
       const { data } = await supabase.auth.getSession();
       const session = data?.session;
-
-      if (!session) {
-        router.replace('/login');
-        return;
-      }
+      if (!session) { router.replace('/login'); return; }
 
       try {
-        const res = await fetch('/api/me', {
-          headers: { Authorization: 'Bearer ' + session.access_token }
-        });
+        const res = await fetch('/api/me', { headers: { Authorization: 'Bearer ' + session.access_token } });
         const out = await res.json();
-
-        if (out.needLogin) {
-          router.replace('/login');
-          return;
-        }
-
+        if (out.needLogin) { router.replace('/login'); return; }
         setEmail(out.email || session.user.email || '');
         setCredits(typeof out.credits === 'number' ? out.credits : 0);
         setPlan(out.plan || 'free');
         setLimit(out.limit || 15);
-      } catch (e) {
-        setEmail(session.user.email || '');
-      }
+      } catch (e) { setEmail(session.user.email || ''); }
 
       const savedModel = localStorage.getItem('chatogo_model');
-      if (savedModel && MODELS.some(m => m.id === savedModel)) {
-        setModel(savedModel);
-      }
+      if (savedModel && MODELS.some(m => m.id === savedModel)) setModel(savedModel);
 
       const list = await loadChats();
 
       let pending = '';
-      try {
-        pending = (localStorage.getItem(PENDING) || '').trim();
-        localStorage.removeItem(PENDING);
-      } catch (e) {}
+      try { pending = (localStorage.getItem(PENDING) || '').trim(); localStorage.removeItem(PENDING); } catch (e) {}
 
       if (pending) {
         pendingRef.current = pending;
@@ -239,7 +229,6 @@ export default function ChatPage() {
 
       setReady(true);
     }
-
     load();
   }, [router]);
 
@@ -291,17 +280,11 @@ export default function ChatPage() {
   async function deleteChat(id) {
     if (loading) return;
     if (!confirm('این چت حذف شود؟')) return;
-
     await api('?id=' + id, { method: 'DELETE' });
     const list = await loadChats();
-
     if (id === currentId) {
-      if (list.length > 0) {
-        await openChat(list[0].id);
-      } else {
-        setCurrentId(null);
-        setMessages([]);
-      }
+      if (list.length > 0) { await openChat(list[0].id); }
+      else { setCurrentId(null); setMessages([]); }
     }
   }
 
@@ -315,9 +298,7 @@ export default function ChatPage() {
       await navigator.clipboard.writeText(text || '');
       setCopiedIndex(index);
       setTimeout(() => setCopiedIndex(null), 1400);
-    } catch (e) {
-      alert('کپی نشد. متن را دستی انتخاب کن.');
-    }
+    } catch (e) { alert('کپی نشد. متن را دستی انتخاب کن.'); }
   }
 
   async function setFeedback(index, value) {
@@ -325,33 +306,19 @@ export default function ChatPage() {
       if (i !== index) return m;
       return { ...m, feedback: m.feedback === value ? '' : value };
     });
-
     setMessages(next);
-
     const id = currentRef.current;
-    if (id) {
-      await api('', {
-        method: 'PUT',
-        body: JSON.stringify({ id, messages: next })
-      });
-    }
+    if (id) await api('', { method: 'PUT', body: JSON.stringify({ id, messages: next }) });
   }
 
   function askAgain(index) {
     let lastUser = '';
     for (let i = index - 1; i >= 0; i--) {
-      if (messages[i]?.role === 'user') {
-        lastUser = messages[i].text || '';
-        break;
-      }
+      if (messages[i]?.role === 'user') { lastUser = messages[i].text || ''; break; }
     }
-
     if (lastUser) {
       setInput(lastUser);
-      setTimeout(() => {
-        taRef.current?.focus();
-        grow();
-      }, 50);
+      setTimeout(() => { taRef.current?.focus(); grow(); }, 50);
     }
   }
 
@@ -361,30 +328,17 @@ export default function ChatPage() {
     const title = safeTitle(firstUser ? firstUser.text : '');
 
     if (id) {
-      const out = await api('', {
-        method: 'PUT',
-        body: JSON.stringify({ id, title, messages: allMessages })
-      });
-
-      if (out?.error) {
-        setSaveError('گفتگو ذخیره نشد: ' + out.error);
-        return;
-      }
+      const out = await api('', { method: 'PUT', body: JSON.stringify({ id, title, messages: allMessages }) });
+      if (out?.error) { setSaveError('گفتگو ذخیره نشد: ' + out.error); return; }
     } else {
-      const out = await api('', {
-        method: 'POST',
-        body: JSON.stringify({ title, messages: allMessages })
-      });
-
+      const out = await api('', { method: 'POST', body: JSON.stringify({ title, messages: allMessages }) });
       if (out?.error || !out?.conversation?.id) {
         setSaveError('گفتگو ذخیره نشد: ' + (out?.error || 'خطای نامشخص'));
         return;
       }
-
       setCurrentId(out.conversation.id);
       currentRef.current = out.conversation.id;
     }
-
     setSaveError('');
     await loadChats();
   }
@@ -400,15 +354,9 @@ export default function ChatPage() {
     function handle(line) {
       if (!line || !line.trim()) return;
       let ev;
-      try {
-        ev = JSON.parse(line);
-      } catch (e) {
-        return;
-      }
-
+      try { ev = JSON.parse(line); } catch (e) { return; }
       if (typeof ev.credits === 'number') setCredits(ev.credits);
       if (ev.plan) setPlan(ev.plan);
-
       if (ev.type === 'chunk') text += ev.text || '';
       if (ev.type === 'done') fallback = !!ev.fallback;
       if (ev.type === 'error') error = ev.error || 'خطای نامشخص';
@@ -417,15 +365,12 @@ export default function ChatPage() {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-
       buf += decoder.decode(value, { stream: true });
       const lines = buf.split('\n');
       buf = lines.pop();
       lines.forEach(handle);
-
       setStreamText(text);
     }
-
     handle(buf);
     return { text, fallback, error };
   }
@@ -448,17 +393,11 @@ export default function ChatPage() {
 
     try {
       const t = await token();
-      if (!t) {
-        router.replace('/login');
-        return;
-      }
+      if (!t) { router.replace('/login'); return; }
 
       const res = await fetch('/api/chat', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer ' + t
-        },
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t },
         body: JSON.stringify({ message: text, history, model, stream: true })
       });
 
@@ -466,7 +405,6 @@ export default function ChatPage() {
 
       if (res.ok && res.body && type.includes('ndjson')) {
         const result = await readStream(res);
-
         if (result.text.trim()) {
           const note = result.fallback ? 'مدل انتخابی شلوغ بود، مدل سریع‌تر جواب داد' : '';
           finalMessages = [...withUser, { role: 'ai', text: result.text, note }];
@@ -476,33 +414,19 @@ export default function ChatPage() {
       } else {
         const raw = await res.text();
         let out = {};
-        try {
-          out = JSON.parse(raw);
-        } catch (e) {}
-
+        try { out = JSON.parse(raw); } catch (e) {}
         if (typeof out.credits === 'number') setCredits(out.credits);
         if (out.plan) setPlan(out.plan);
-
-        if (out.needLogin) {
-          router.replace('/login');
-          return;
-        }
-
+        if (out.needLogin) { router.replace('/login'); return; }
         if (out.reply) {
           const note = out.fallback ? 'مدل انتخابی شلوغ بود، مدل سریع‌تر جواب داد' : '';
           finalMessages = [...withUser, { role: 'ai', text: out.reply, note }];
         } else {
-          finalMessages = [
-            ...withUser,
-            { role: 'ai', text: out.error || 'خطای نامشخص', error: true, outOfCredits: !!out.outOfCredits }
-          ];
+          finalMessages = [...withUser, { role: 'ai', text: out.error || 'خطای نامشخص', error: true, outOfCredits: !!out.outOfCredits }];
         }
       }
     } catch (e) {
-      finalMessages = [
-        ...withUser,
-        { role: 'ai', text: 'اتصال برقرار نشد، دوباره امتحان کن', error: true }
-      ];
+      finalMessages = [...withUser, { role: 'ai', text: 'اتصال برقرار نشد، دوباره امتحان کن', error: true }];
     }
 
     setStreamText('');
@@ -513,9 +437,7 @@ export default function ChatPage() {
     if (hasReply) await saveChat(finalMessages);
   }
 
-  if (!ready) {
-    return <div className="load">در حال بارگذاری...</div>;
-  }
+  if (!ready) return <div className="load">در حال بارگذاری...</div>;
 
   const current = MODELS.find(m => m.id === model) || MODELS[0];
   const low = credits < current.cost;
@@ -537,21 +459,16 @@ export default function ChatPage() {
         </div>
 
         <button className="newchat" onClick={newChat}>+ چت جدید</button>
-
         <div className="d-label">چت‌های قبلی</div>
 
         <div className="list">
-          {chats.length === 0 && (
-            <div className="none">هنوز گفتگویی ذخیره نشده</div>
-          )}
-
+          {chats.length === 0 && <div className="none">هنوز گفتگویی ذخیره نشده</div>}
           {chats.map(c => (
             <div key={c.id} className={'item' + (c.id === currentId ? ' active' : '')}>
               <button className="open" onClick={() => openChat(c.id)}>
                 <span className="t">{c.title || 'چت جدید'}</span>
                 <span className="dt">{dateText(c.updated_at)}</span>
               </button>
-
               <button className="del" onClick={() => deleteChat(c.id)} aria-label="حذف">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
                   <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
@@ -561,47 +478,59 @@ export default function ChatPage() {
           ))}
         </div>
 
-        <div className="d-foot">
-          {email}
-          <br />
-          <a href="/account">حساب من</a>
-        </div>
+        <div className="d-foot">{email}</div>
       </aside>
 
       <header className="bar">
         <div className="bar-in">
-          <div className="start">
-            <button className="icon" onClick={() => setMenu(true)} aria-label="منو">
+          <div className="bar-right">
+            <button className="icon" onClick={() => setMenu(true)} aria-label="گفتگوها">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                 <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"/>
               </svg>
             </button>
-
-            <a href="/" className="brand">
-              <span className="mark">
-                <svg viewBox="0 0 24 24" width="19" height="19" fill="none">
-                  <path d="M12 3l2.2 4.5L19 9.1l-4.3 2.6L13.5 17 12 13.2 10.5 17l-1.2-5.3L5 9.1l4.8-1.6L12 3z" fill="white"/>
-                </svg>
-              </span>
-              <span className="logo">چت‌اُگو</span>
-            </a>
           </div>
 
-          <div className="end">
+          <a href="/" className="brand">
+            <span className="mark">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none">
+                <path d="M12 3l2.2 4.5L19 9.1l-4.3 2.6L13.5 17 12 13.2 10.5 17l-1.2-5.3L5 9.1l4.8-1.6L12 3z" fill="white"/>
+              </svg>
+            </span>
+            <span className="logo">چت‌اُگو</span>
+          </a>
+
+          <div className="bar-left">
             <span className={low ? 'chip low' : 'chip'}>{credits} / {limit}</span>
             {plan === 'pro' && <span className="pro">ویژه</span>}
 
-            <button className="icon" onClick={newChat} aria-label="چت جدید">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"/>
-              </svg>
-            </button>
+            <div className="dot-wrap" ref={dotRef}>
+              <button className="dot-btn" onClick={() => setDotMenu(v => !v)} aria-label="بیشتر">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="5" r="1.5" fill="currentColor"/>
+                  <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+                  <circle cx="12" cy="19" r="1.5" fill="currentColor"/>
+                </svg>
+              </button>
 
-            <button className="icon" onClick={logout} aria-label="خروج">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
-                <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-            </button>
+              <div className={'dot-menu' + (dotMenu ? ' open' : '')}>
+                <button className="dot-item" onClick={() => { setDotMenu(false); newChat(); }}>
+                  + چت جدید
+                </button>
+                <a className="dot-item" href="/image" onClick={() => setDotMenu(false)}>
+                  ساخت عکس
+                </a>
+                <a className="dot-item" href="/account" onClick={() => setDotMenu(false)}>
+                  حساب من
+                </a>
+                <a className="dot-item" href={TELEGRAM} target="_blank" rel="noreferrer" onClick={() => setDotMenu(false)}>
+                  اشتراک ویژه
+                </a>
+                <button className="dot-item red" onClick={() => { setDotMenu(false); logout(); }}>
+                  خروج از حساب
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -611,11 +540,8 @@ export default function ChatPage() {
               <option key={m.id} value={m.id}>{m.short} · {m.cost} کردیت</option>
             ))}
           </select>
-
           <span className="tab on">چت</span>
           <a className="tab" href="/image">عکس</a>
-          <a className="tab" href="/account">حساب</a>
-          <a className="tab" href={TELEGRAM} target="_blank" rel="noreferrer">اشتراک</a>
         </div>
       </header>
 
@@ -627,7 +553,6 @@ export default function ChatPage() {
             <div className="empty">
               <h2>چی می‌خوای برات انجام بدم؟</h2>
               <p>مدل فعلی: {current.name} · هر پیام {current.cost} کردیت</p>
-
               <div className="ideas">
                 {IDEAS.map((t, i) => (
                   <button key={i} className="idea" onClick={() => send(t)}>{t}</button>
@@ -642,39 +567,19 @@ export default function ChatPage() {
                 <div className="bub">
                   {m.role === 'ai' && !m.error ? <Markdown text={m.text} /> : m.text}
                 </div>
-
                 {m.note && <div className="note">{m.note}</div>}
-
                 {m.role === 'ai' && !m.error && (
                   <div className="msg-actions">
                     <button className="msg-action" onClick={() => copyAnswer(m.text, i)}>
                       {copiedIndex === i ? 'کپی شد' : 'کپی پاسخ'}
                     </button>
-
-                    <button
-                      className={'msg-action ' + (m.feedback === 'like' ? 'on' : '')}
-                      onClick={() => setFeedback(i, 'like')}
-                    >
-                      پسندیدم
-                    </button>
-
-                    <button
-                      className={'msg-action ' + (m.feedback === 'dislike' ? 'bad' : '')}
-                      onClick={() => setFeedback(i, 'dislike')}
-                    >
-                      نپسندیدم
-                    </button>
-
-                    <button className="msg-action" onClick={() => askAgain(i)}>
-                      دوباره بپرس
-                    </button>
+                    <button className={'msg-action ' + (m.feedback === 'like' ? 'on' : '')} onClick={() => setFeedback(i, 'like')}>پسندیدم</button>
+                    <button className={'msg-action ' + (m.feedback === 'dislike' ? 'bad' : '')} onClick={() => setFeedback(i, 'dislike')}>نپسندیدم</button>
+                    <button className="msg-action" onClick={() => askAgain(i)}>دوباره بپرس</button>
                   </div>
                 )}
-
                 {m.outOfCredits && (
-                  <a className="cta" href={TELEGRAM} target="_blank" rel="noreferrer">
-                    تهیه اشتراک ویژه
-                  </a>
+                  <a className="cta" href={TELEGRAM} target="_blank" rel="noreferrer">تهیه اشتراک ویژه</a>
                 )}
               </div>
             </div>
@@ -695,9 +600,7 @@ export default function ChatPage() {
             <div className="row ai">
               <div className="bub" style={{ padding: 0 }}>
                 <div className="typing">
-                  <span className="dot" />
-                  <span className="dot" />
-                  <span className="dot" />
+                  <span className="dot" /><span className="dot" /><span className="dot" />
                 </div>
               </div>
             </div>
@@ -715,19 +618,10 @@ export default function ChatPage() {
               className="ta"
               rows={1}
               value={input}
-              onChange={e => {
-                setInput(e.target.value);
-                grow();
-              }}
-              onKeyDown={e => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
+              onChange={e => { setInput(e.target.value); grow(); }}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
               placeholder="هرچی می‌خوای بپرس..."
             />
-
             <button className="send" onClick={() => send()} disabled={loading} aria-label="ارسال">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                 <path d="M12 19V5M12 5l-6 6M12 5l6 6" stroke="white" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
