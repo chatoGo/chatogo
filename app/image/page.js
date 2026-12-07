@@ -25,17 +25,24 @@ body{margin:0}
   linear-gradient(180deg,#fff 0%,#fff7ee 100%)}
 .bar{border-bottom:1px solid #f0e6dc;background:rgba(255,255,255,.86);backdrop-filter:blur(12px);position:sticky;top:0;z-index:5}
 .bar-in{max-width:860px;margin:0 auto;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bar-right{display:flex;align-items:center;gap:8px}
+.bar-left{display:flex;align-items:center;gap:7px;position:relative}
 .brand{display:flex;align-items:center;gap:8px;text-decoration:none;color:#111}
 .mark{width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,#6B3FE7,#ff8a3d);display:grid;place-items:center}
 .logo{font-size:20px;font-weight:900}
-.end{display:flex;align-items:center;gap:7px}
 .chip{border-radius:999px;padding:7px 11px;font-size:12px;font-weight:900;background:#e9fff2;color:#129653;white-space:nowrap}
 .chip.low{background:#ffefef;color:#d93a3a}
 .pro{background:#6B3FE7;color:#fff;border-radius:999px;padding:7px 10px;font-size:12px;font-weight:900}
-.icon{width:38px;height:38px;border-radius:12px;border:1px solid #eee2d8;background:#fff;display:grid;place-items:center;color:#3a3446;padding:0}
 .sub{max-width:860px;margin:0 auto;padding:0 14px 10px;display:flex;gap:8px}
-.tab{text-decoration:none;border:1px solid #eee2d8;background:#fff;color:#4a4458;border-radius:14px;padding:11px 12px;font-size:13px;font-weight:800;flex:1;text-align:center}
+.tab{text-decoration:none;border:1px solid #eee2d8;background:#fff;color:#4a4458;border-radius:14px;padding:11px 14px;font-size:13px;font-weight:800;flex:1;text-align:center}
 .tab.on{background:#6B3FE7;color:#fff;border-color:#6B3FE7}
+.dot-wrap{position:relative}
+.dot-btn{width:38px;height:38px;border-radius:12px;border:1px solid #eee2d8;background:#fff;display:grid;place-items:center;color:#3a3446;padding:0}
+.dot-menu{position:absolute;top:46px;left:0;min-width:170px;background:#fff;border:1px solid #f0e8df;border-radius:18px;box-shadow:0 16px 48px rgba(40,25,15,.14);z-index:30;overflow:hidden;display:none}
+.dot-menu.open{display:block}
+.dot-item{display:block;width:100%;text-align:right;padding:13px 16px;font-size:14px;font-weight:800;color:#201c2c;background:transparent;border:0;border-bottom:1px solid #f6efe8;font-family:inherit;text-decoration:none}
+.dot-item:last-child{border-bottom:0}
+.dot-item.red{color:#b02a2a}
 .body{flex:1}
 .body-in{max-width:860px;margin:0 auto;padding:18px 14px 30px}
 .head{text-align:center;margin-bottom:18px}
@@ -77,13 +84,8 @@ body{margin:0}
 
 function dateText(iso) {
   try {
-    return new Intl.DateTimeFormat('fa-IR', {
-      month: 'short',
-      day: 'numeric'
-    }).format(new Date(iso));
-  } catch (e) {
-    return '';
-  }
+    return new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric' }).format(new Date(iso));
+  } catch (e) { return ''; }
 }
 
 export default function ImagePage() {
@@ -104,8 +106,22 @@ export default function ImagePage() {
   const [images, setImages] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [deleting, setDeleting] = useState('');
+  const [dotMenu, setDotMenu] = useState(false);
 
   const taRef = useRef(null);
+  const dotRef = useRef(null);
+
+  useEffect(() => {
+    function handleClick(e) {
+      if (dotRef.current && !dotRef.current.contains(e.target)) setDotMenu(false);
+    }
+    document.addEventListener('mousedown', handleClick);
+    document.addEventListener('touchstart', handleClick);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('touchstart', handleClick);
+    };
+  }, []);
 
   async function token() {
     const { data } = await supabase.auth.getSession();
@@ -115,36 +131,17 @@ export default function ImagePage() {
   async function loadHistory() {
     setHistoryLoading(true);
     setHistoryError('');
-
     try {
       const t = await token();
-      if (!t) {
-        router.replace('/login');
-        return;
-      }
-
-      const res = await fetch('/api/images', {
-        headers: { Authorization: 'Bearer ' + t }
-      });
-
+      if (!t) { router.replace('/login'); return; }
+      const res = await fetch('/api/images', { headers: { Authorization: 'Bearer ' + t } });
       const raw = await res.text();
       let out = {};
       try { out = JSON.parse(raw); } catch (e) {}
-
-      if (out.needLogin) {
-        router.replace('/login');
-        return;
-      }
-
-      if (out.error) {
-        setHistoryError(out.error);
-      } else {
-        setImages(Array.isArray(out.images) ? out.images : []);
-      }
-    } catch (e) {
-      setHistoryError('تاریخچه عکس‌ها خوانده نشد');
-    }
-
+      if (out.needLogin) { router.replace('/login'); return; }
+      if (out.error) { setHistoryError(out.error); }
+      else { setImages(Array.isArray(out.images) ? out.images : []); }
+    } catch (e) { setHistoryError('تاریخچه عکس‌ها خوانده نشد'); }
     setHistoryLoading(false);
   }
 
@@ -152,31 +149,18 @@ export default function ImagePage() {
     async function load() {
       const { data } = await supabase.auth.getSession();
       const session = data?.session;
-      if (!session) {
-        router.replace('/login');
-        return;
-      }
-
+      if (!session) { router.replace('/login'); return; }
       try {
-        const res = await fetch('/api/me', {
-          headers: { Authorization: 'Bearer ' + session.access_token }
-        });
+        const res = await fetch('/api/me', { headers: { Authorization: 'Bearer ' + session.access_token } });
         const out = await res.json();
-
-        if (out.needLogin) {
-          router.replace('/login');
-          return;
-        }
-
+        if (out.needLogin) { router.replace('/login'); return; }
         setCredits(typeof out.credits === 'number' ? out.credits : 0);
         setPlan(out.plan || 'free');
         setLimit(out.limit || 15);
       } catch (e) {}
-
       await loadHistory();
       setReady(true);
     }
-
     load();
   }, [router]);
 
@@ -186,42 +170,21 @@ export default function ImagePage() {
   }
 
   async function saveToHistory(originalPrompt, dataUrl) {
-    if (!dataUrl || !dataUrl.startsWith('data:image/')) {
-      setHistoryError('عکس ساخته شد، ولی فرمتش برای ذخیره در تاریخچه مناسب نبود');
-      return;
-    }
-
+    if (!dataUrl || !dataUrl.startsWith('data:image/')) { setHistoryError('عکس ساخته شد، ولی فرمتش برای ذخیره مناسب نبود'); return; }
     setHistoryError('');
     setHistoryMessage('در حال ذخیره در تاریخچه...');
-
     try {
       const t = await token();
-      if (!t) {
-        router.replace('/login');
-        return;
-      }
-
+      if (!t) { router.replace('/login'); return; }
       const res = await fetch('/api/images', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer ' + t
-        },
-        body: JSON.stringify({
-          prompt: originalPrompt,
-          imageData: dataUrl
-        })
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t },
+        body: JSON.stringify({ prompt: originalPrompt, imageData: dataUrl })
       });
-
       const raw = await res.text();
       let out = {};
       try { out = JSON.parse(raw); } catch (e) {}
-
-      if (out.needLogin) {
-        router.replace('/login');
-        return;
-      }
-
+      if (out.needLogin) { router.replace('/login'); return; }
       if (out.success && out.image) {
         setImages(prev => [out.image, ...prev].slice(0, 60));
         setImageUrl(out.image.url || dataUrl);
@@ -231,52 +194,33 @@ export default function ImagePage() {
         setHistoryMessage('');
         setHistoryError(out.error || 'عکس ساخته شد، ولی در تاریخچه ذخیره نشد');
       }
-    } catch (e) {
-      setHistoryMessage('');
-      setHistoryError('عکس ساخته شد، ولی ذخیره تاریخچه انجام نشد');
-    }
+    } catch (e) { setHistoryMessage(''); setHistoryError('عکس ساخته شد، ولی ذخیره انجام نشد'); }
   }
 
   async function deleteImage(id) {
     if (!id || deleting) return;
     if (!confirm('این عکس از تاریخچه حذف شود؟')) return;
-
     setDeleting(id);
     setHistoryError('');
-    setHistoryMessage('');
-
     try {
       const t = await token();
-      if (!t) {
-        router.replace('/login');
-        return;
-      }
-
+      if (!t) { router.replace('/login'); return; }
       const res = await fetch('/api/images?id=' + encodeURIComponent(id), {
         method: 'DELETE',
         headers: { Authorization: 'Bearer ' + t }
       });
-
       const raw = await res.text();
       let out = {};
       try { out = JSON.parse(raw); } catch (e) {}
-
-      if (out.success) {
-        setImages(prev => prev.filter(x => x.id !== id));
-      } else {
-        setHistoryError(out.error || 'عکس حذف نشد');
-      }
-    } catch (e) {
-      setHistoryError('اتصال برقرار نشد، حذف انجام نشد');
-    }
-
+      if (out.success) { setImages(prev => prev.filter(x => x.id !== id)); }
+      else { setHistoryError(out.error || 'عکس حذف نشد'); }
+    } catch (e) { setHistoryError('اتصال برقرار نشد'); }
     setDeleting('');
   }
 
   async function generate() {
     const text = prompt.trim();
     if (!text || loading) return;
-
     setLoading(true);
     setError('');
     setHistoryError('');
@@ -284,34 +228,20 @@ export default function ImagePage() {
     setOutOfCredits(false);
     setImageUrl('');
     setUsedPrompt('');
-
     try {
       const t = await token();
-      if (!t) {
-        router.replace('/login');
-        return;
-      }
-
+      if (!t) { router.replace('/login'); return; }
       const res = await fetch('/api/image', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer ' + t
-        },
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t },
         body: JSON.stringify({ prompt: text })
       });
-
       const raw = await res.text();
       let out = {};
       try { out = JSON.parse(raw); } catch (e) {}
-
       if (typeof out.credits === 'number') setCredits(out.credits);
       if (out.plan) setPlan(out.plan);
-      if (out.needLogin) {
-        router.replace('/login');
-        return;
-      }
-
+      if (out.needLogin) { router.replace('/login'); return; }
       if (out.imageUrl) {
         setImageUrl(out.imageUrl);
         setUsedPrompt(out.usedPrompt || '');
@@ -320,10 +250,7 @@ export default function ImagePage() {
         setError(out.error || 'خطای نامشخص');
         setOutOfCredits(!!out.outOfCredits);
       }
-    } catch (e) {
-      setError('اتصال برقرار نشد، دوباره امتحان کن');
-    }
-
+    } catch (e) { setError('اتصال برقرار نشد، دوباره امتحان کن'); }
     setLoading(false);
   }
 
@@ -337,31 +264,43 @@ export default function ImagePage() {
 
       <header className="bar">
         <div className="bar-in">
-          <a href="/" className="brand">
-            <span className="mark">
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none">
-                <path d="M12 3l2.2 4.5L19 9.1l-4.3 2.6L13.5 17 12 13.2 10.5 17l-1.2-5.3L5 9.1l4.8-1.6L12 3z" fill="white"/>
-              </svg>
-            </span>
-            <span className="logo">چت‌اُگو</span>
-          </a>
+          <div className="bar-right">
+            <a href="/" className="brand">
+              <span className="mark">
+                <svg viewBox="0 0 24 24" width="19" height="19" fill="none">
+                  <path d="M12 3l2.2 4.5L19 9.1l-4.3 2.6L13.5 17 12 13.2 10.5 17l-1.2-5.3L5 9.1l4.8-1.6L12 3z" fill="white"/>
+                </svg>
+              </span>
+              <span className="logo">چت‌اُگو</span>
+            </a>
+          </div>
 
-          <div className="end">
+          <div className="bar-left">
             <span className={low ? 'chip low' : 'chip'}>{credits} / {limit}</span>
             {plan === 'pro' && <span className="pro">ویژه</span>}
-            <button className="icon" onClick={logout} aria-label="خروج">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
-                <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-            </button>
+
+            <div className="dot-wrap" ref={dotRef}>
+              <button className="dot-btn" onClick={() => setDotMenu(v => !v)} aria-label="بیشتر">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="5" r="1.5" fill="currentColor"/>
+                  <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+                  <circle cx="12" cy="19" r="1.5" fill="currentColor"/>
+                </svg>
+              </button>
+
+              <div className={'dot-menu' + (dotMenu ? ' open' : '')}>
+                <a className="dot-item" href="/chat" onClick={() => setDotMenu(false)}>چت</a>
+                <a className="dot-item" href="/account" onClick={() => setDotMenu(false)}>حساب من</a>
+                <a className="dot-item" href={TELEGRAM} target="_blank" rel="noreferrer" onClick={() => setDotMenu(false)}>اشتراک ویژه</a>
+                <button className="dot-item red" onClick={() => { setDotMenu(false); logout(); }}>خروج از حساب</button>
+              </div>
+            </div>
           </div>
         </div>
 
         <div className="sub">
           <a className="tab" href="/chat">چت</a>
-          <span className="tab on">عکس</span>
-          <a className="tab" href="/account">حساب</a>
-          <a className="tab" href={TELEGRAM} target="_blank" rel="noreferrer">اشتراک</a>
+          <span className="tab on">ساخت عکس</span>
         </div>
       </header>
 
@@ -373,22 +312,10 @@ export default function ImagePage() {
           </div>
 
           <div className="card">
-            <textarea
-              ref={taRef}
-              className="ta"
-              value={prompt}
-              onChange={e => setPrompt(e.target.value)}
-              placeholder="مثلاً: پرتره یک مرد جوان با ریش کوتاه در نور غروب"
-            />
-
+            <textarea ref={taRef} className="ta" value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="مثلاً: پرتره یک مرد جوان با ریش کوتاه در نور غروب" />
             <div className="ideas">
-              {IDEAS.map((t, i) => (
-                <button key={i} className="idea" onClick={() => setPrompt(t)}>
-                  {t}
-                </button>
-              ))}
+              {IDEAS.map((t, i) => <button key={i} className="idea" onClick={() => setPrompt(t)}>{t}</button>)}
             </div>
-
             <button className="go" onClick={generate} disabled={loading}>
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
                 <path d="M12 3l2.2 4.5L19 9.1l-4.3 2.6L13.5 17 12 13.2 10.5 17l-1.2-5.3L5 9.1l4.8-1.6L12 3z" fill="white"/>
@@ -400,39 +327,25 @@ export default function ImagePage() {
           {error && (
             <div className="err">
               {error}
-              {outOfCredits && (
-                <div>
-                  <a className="cta" href={TELEGRAM} target="_blank" rel="noreferrer">تهیه اشتراک ویژه</a>
-                </div>
-              )}
+              {outOfCredits && <div><a className="cta" href={TELEGRAM} target="_blank" rel="noreferrer">تهیه اشتراک ویژه</a></div>}
             </div>
           )}
-
           {historyError && <div className="err">{historyError}</div>}
           {historyMessage && <div className="okmsg">{historyMessage}</div>}
 
           {loading && (
             <div className="wait">
               <div className="spin" />
-              هوش مصنوعی در حال نقاشی کردن است
-              <br />
-              معمولاً ۵ تا ۲۰ ثانیه طول می‌کشد
+              هوش مصنوعی در حال نقاشی کردن است<br />معمولاً ۵ تا ۲۰ ثانیه طول می‌کشد
             </div>
           )}
 
           {imageUrl && !loading && (
             <div className="out">
-              <div className="frame">
-                <img src={imageUrl} alt="تصویر ساخته‌شده" />
-              </div>
-
+              <div className="frame"><img src={imageUrl} alt="تصویر ساخته‌شده" /></div>
               <a className="save" href={imageUrl} download="chatogo.jpg">ذخیره تصویر</a>
-
               {usedPrompt && <div className="used">{usedPrompt}</div>}
-
-              <p className="tip">
-                اگر دکمه ذخیره کار نکرد، انگشتت را روی تصویر نگه دار و گزینه ذخیره را بزن
-              </p>
+              <p className="tip">اگر دکمه ذخیره کار نکرد، انگشتت را روی تصویر نگه دار و گزینه ذخیره را بزن</p>
             </div>
           )}
 
@@ -441,37 +354,18 @@ export default function ImagePage() {
               <span className="hist-title">تاریخچه عکس‌ها</span>
               <span className="hist-sub">{historyLoading ? 'در حال خواندن...' : images.length + ' عکس'}</span>
             </div>
-
             {images.length === 0 && !historyLoading && (
-              <div className="empty">
-                هنوز عکسی در تاریخچه ذخیره نشده.
-                <br />
-                اولین عکس را بساز تا اینجا بماند.
-              </div>
+              <div className="empty">هنوز عکسی در تاریخچه ذخیره نشده.<br />اولین عکس را بساز تا اینجا بماند.</div>
             )}
-
             {images.length > 0 && (
               <div className="grid">
                 {images.map(img => (
                   <div key={img.id} className="item">
-                    <img src={img.url} alt={img.prompt || 'تصویر ساخته‌شده'} />
-
-                    <div className="item-prompt">
-                      {img.prompt || 'بدون توضیح'} · {dateText(img.created_at)}
-                    </div>
-
+                    <img src={img.url} alt={img.prompt || 'تصویر'} />
+                    <div className="item-prompt">{img.prompt || 'بدون توضیح'} · {dateText(img.created_at)}</div>
                     <div className="item-actions">
-                      <a className="item-a" href={img.url} target="_blank" rel="noreferrer">
-                        باز کردن
-                      </a>
-
-                      <button
-                        className="item-del"
-                        onClick={() => deleteImage(img.id)}
-                        disabled={deleting === img.id}
-                      >
-                        {deleting === img.id ? '...' : 'حذف'}
-                      </button>
+                      <a className="item-a" href={img.url} target="_blank" rel="noreferrer">باز کردن</a>
+                      <button className="item-del" onClick={() => deleteImage(img.id)} disabled={deleting === img.id}>{deleting === img.id ? '...' : 'حذف'}</button>
                     </div>
                   </div>
                 ))}
