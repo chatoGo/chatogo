@@ -57,25 +57,26 @@ function buildSystemText() {
     'هر وقت درباره تاریخ، سال، ماه یا روز امروز پرسیدند، دقیقاً از همین تاریخ استفاده کن و هرگز تاریخ دیگری نگو.';
 }
 
-async function callGemini(model, contents, ms) {
+function buildBody(model, contents) {
   const sys = buildSystemText();
-  let body;
 
   if (model.startsWith('gemma')) {
-    body = {
+    return {
       contents: [
         { role: 'user', parts: [{ text: sys }] },
         { role: 'model', parts: [{ text: 'باشه، متوجه شدم.' }] },
         ...contents
       ]
     };
-  } else {
-    body = {
-      systemInstruction: { parts: [{ text: sys }] },
-      contents: contents
-    };
   }
 
+  return {
+    systemInstruction: { parts: [{ text: sys }] },
+    contents
+  };
+}
+
+async function callGemini(model, contents, ms) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
 
@@ -87,7 +88,7 @@ async function callGemini(model, contents, ms) {
         'Content-Type': 'application/json',
         'x-goog-api-key': process.env.GEMINI_API_KEY
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify(buildBody(model, contents)),
       signal: controller.signal
     });
     const raw = await res.text();
@@ -102,13 +103,101 @@ async function callGemini(model, contents, ms) {
   }
 }
 
+async function openGeminiStream(model, contents, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+
+  try {
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':streamGenerateContent?alt=sse';
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': process.env.GEMINI_API_KEY
+      },
+      body: JSON.stringify(buildBody(model, contents)),
+      signal: controller.signal
+    });
+
+    clearTimeout(timer);
+
+    if (!res.ok || !res.body) {
+      const raw = await res.text().catch(() => '');
+      let data = null;
+      try { data = JSON.parse(raw); } catch (e) {}
+      return { ok: false, status: res.status, data, raw, timeout: false };
+    }
+
+    return { ok: true, res, controller };
+  } catch (e) {
+    clearTimeout(timer);
+    const isTimeout = e?.name === 'AbortError';
+    return { ok: false, status: isTimeout ? 408 : 0, data: null, raw: e?.message || '', timeout: isTimeout };
+  }
+}
+
+async function* readGeminiStream(res, controller) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let idle;
+
+  const arm = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => controller.abort(), 25000);
+  };
+
+  arm();
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      arm();
+
+      buf += decoder.decode(value, { stream: true });
+
+      let idx;
+      while ((idx = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+
+        if (!line.startsWith('data:')) continue;
+
+        const json = line.slice(5).trim();
+        if (!json || json === '[DONE]') continue;
+
+        try {
+          const obj = JSON.parse(json);
+          const parts = obj?.candidates?.[0]?.content?.parts;
+          if (Array.isArray(parts)) {
+            const t = parts.map(p => (p.thought ? '' : (p.text || ''))).join('');
+            if (t) yield t;
+          }
+        } catch (e) {}
+      }
+    }
+  } finally {
+    clearTimeout(idle);
+  }
+}
+
 function getText(r) {
   const parts = r.data?.candidates?.[0]?.content?.parts;
   return Array.isArray(parts) ? parts.map(p => p.text || '').join('').trim() : '';
 }
 
+function failMessage(r) {
+  if (r?.timeout) return 'هوش مصنوعی دیر جواب داد. کردیتت برگشت، دوباره بفرست.';
+  if (r?.status === 503) return 'سرور هوش مصنوعی شلوغه. کردیتت برگشت، چند لحظه دیگه بفرست.';
+  if (r?.status === 429) return 'درخواست‌ها زیاد شد. کردیتت برگشت، یه دقیقه صبر کن.';
+  const msg = r?.data?.error?.message || (r?.raw ? String(r.raw).slice(0, 160) : 'نامعلوم');
+  return 'خطای هوش مصنوعی. کردیتت برگشت. ' + msg;
+}
+
 export async function POST(request) {
   const start = Date.now();
+
   try {
     if (!process.env.GEMINI_API_KEY || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
       return Response.json({ error: 'سرور درست تنظیم نشده' }, { status: 500 });
@@ -131,6 +220,7 @@ export async function POST(request) {
       return Response.json({ error: 'پیام خالیه' }, { status: 400 });
     }
 
+    const wantStream = body.stream === true;
     const model = MODELS[body.model] ? body.model : DEFAULT_MODEL;
     const cost = MODELS[model].cost;
 
@@ -167,6 +257,71 @@ export async function POST(request) {
     }
     contents.push({ role: 'user', parts: [{ text: message }] });
 
+    async function refund() {
+      try {
+        await db.from('profiles').update({ credits: creditsAfter + cost }).eq('id', user.id);
+      } catch (e) {}
+    }
+
+    if (wantStream) {
+      const encoder = new TextEncoder();
+
+      const stream = new ReadableStream({
+        async start(ctrl) {
+          const send = obj => ctrl.enqueue(encoder.encode(JSON.stringify(obj) + '\n'));
+
+          try {
+            send({ type: 'meta', credits: creditsAfter, plan });
+
+            const order = model === BACKUP_MODEL ? [model] : [model, BACKUP_MODEL];
+            let full = '';
+            let used = model;
+            let lastErr = null;
+
+            for (const m of order) {
+              if (full) break;
+              used = m;
+
+              const opened = await openGeminiStream(m, contents, 15000);
+              if (!opened.ok) {
+                lastErr = opened;
+                continue;
+              }
+
+              try {
+                for await (const piece of readGeminiStream(opened.res, opened.controller)) {
+                  full += piece;
+                  send({ type: 'chunk', text: piece });
+                }
+              } catch (e) {
+                lastErr = { timeout: e?.name === 'AbortError', status: 0, raw: e?.message || '' };
+              }
+            }
+
+            if (full.trim()) {
+              send({ type: 'done', model: used, fallback: used !== model });
+            } else {
+              await refund();
+              send({ type: 'error', error: failMessage(lastErr), credits: creditsAfter + cost, plan, refunded: true });
+            }
+          } catch (e) {
+            await refund();
+            send({ type: 'error', error: 'خطای سرور. کردیتت برگشت.', credits: creditsAfter + cost, plan, refunded: true });
+          }
+
+          ctrl.close();
+        }
+      });
+
+      return new Response(stream, {
+        headers: {
+          'Content-Type': 'application/x-ndjson; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          'X-Accel-Buffering': 'no'
+        }
+      });
+    }
+
     let used = model;
     const firstTime = model === BACKUP_MODEL ? 8500 : 6000;
     let r = await callGemini(model, contents, firstTime);
@@ -185,20 +340,10 @@ export async function POST(request) {
       return Response.json({ reply: text, credits: creditsAfter, plan, model: used, fallback: used !== model });
     }
 
-    await db.from('profiles').update({ credits: creditsAfter + cost }).eq('id', user.id);
+    await refund();
 
-    if (r.timeout) {
-      return Response.json({ error: 'هوش مصنوعی دیر جواب داد. کردیتت برنگشت، دوباره بفرست.', credits: creditsAfter + cost, plan, refunded: true }, { status: 504 });
-    }
-    if (r.status === 503) {
-      return Response.json({ error: 'سرور هوش مصنوعی شلوغه. کردیتت برگشت، چند لحظه دیگه بفرست.', credits: creditsAfter + cost, plan, refunded: true }, { status: 503 });
-    }
-    if (r.status === 429) {
-      return Response.json({ error: 'درخواست‌ها زیاد شد. کردیتت برگشت، یه دقیقه صبر کن.', credits: creditsAfter + cost, plan, refunded: true }, { status: 429 });
-    }
-
-    const msg = r.data?.error?.message || (r.raw ? r.raw.slice(0, 160) : 'نامعلوم');
-    return Response.json({ error: 'خطای هوش مصنوعی. کردیتت برگشت. ' + msg, credits: creditsAfter + cost, plan, refunded: true }, { status: 500 });
+    const status = r.timeout ? 504 : (r.status === 503 || r.status === 429 ? r.status : 500);
+    return Response.json({ error: failMessage(r), credits: creditsAfter + cost, plan, refunded: true }, { status });
 
   } catch (e) {
     return Response.json({ error: 'خطای سرور | ' + (e?.message || 'نامعلوم') }, { status: 500 });
