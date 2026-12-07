@@ -39,7 +39,7 @@ body{margin:0}
 .icon{width:38px;height:38px;border-radius:12px;border:1px solid #eee2d8;background:#fff;display:grid;place-items:center;color:#3a3446;padding:0}
 .sub{max-width:860px;margin:0 auto;padding:0 14px 10px;display:flex;gap:8px}
 .sel{flex:1;min-width:0;appearance:none;border:1px solid #eee2d8;background:#fff;color:#201c2c;border-radius:14px;padding:11px 12px;font-size:14px;font-weight:700;font-family:inherit}
-.tab{text-decoration:none;border:1px solid #eee2d8;background:#fff;color:#4a4458;border-radius:14px;padding:11px 13px;font-size:13px;font-weight:800;white-space:nowrap}
+.tab{text-decoration:none;border:1px solid #eee2d8;background:#fff;color:#4a4458;border-radius:14px;padding:11px 12px;font-size:13px;font-weight:800;white-space:nowrap}
 .tab.on{background:#6B3FE7;color:#fff;border-color:#6B3FE7}
 .body{flex:1;overflow-y:auto}
 .body-in{max-width:860px;margin:0 auto;padding:16px 14px}
@@ -93,6 +93,7 @@ body{margin:0}
 .dt{display:block;color:#9a95a6;font-size:10px;font-weight:400}
 .del{width:34px;height:34px;border:0;border-radius:11px;background:#fff2f2;color:#d93a3a;display:grid;place-items:center;flex:0 0 auto;padding:0}
 .d-foot{padding:12px 16px 18px;border-top:1px solid #f3ece4;color:#9a95a6;font-size:11px;line-height:1.9;text-align:center}
+.d-foot a{color:#6B3FE7;text-decoration:none;font-weight:900}
 .load{height:100dvh;display:grid;place-items:center;color:#6b6676;font-family:sans-serif;background:#fff7ee}
 @media(max-width:600px){.ideas{grid-template-columns:1fr}.logo{font-size:18px}.empty h2{font-size:21px}}
 `;
@@ -563,7 +564,7 @@ export default function ChatPage() {
         <div className="d-foot">
           {email}
           <br />
-          چت‌ها در حساب تو ذخیره می‌شوند
+          <a href="/account">حساب من</a>
         </div>
       </aside>
 
@@ -613,6 +614,7 @@ export default function ChatPage() {
 
           <span className="tab on">چت</span>
           <a className="tab" href="/image">عکس</a>
+          <a className="tab" href="/account">حساب</a>
           <a className="tab" href={TELEGRAM} target="_blank" rel="noreferrer">اشتراک</a>
         </div>
       </header>
