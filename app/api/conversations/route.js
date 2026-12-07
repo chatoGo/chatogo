@@ -47,10 +47,29 @@ function cleanMessages(value) {
   }));
 }
 
+function describe(error) {
+  if (!error) return 'بدون جزئیات';
+
+  const parts = [];
+  if (error.message) parts.push(error.message);
+  if (error.code) parts.push('code ' + error.code);
+  if (error.details) parts.push(error.details);
+  if (error.hint) parts.push(error.hint);
+
+  if (parts.length === 0) {
+    try {
+      return JSON.stringify(error).slice(0, 400);
+    } catch (e) {
+      return String(error).slice(0, 400);
+    }
+  }
+
+  return parts.join(' | ');
+}
+
 export async function GET(request) {
   try {
     const user = await getUser(request);
-
     if (!user) {
       return Response.json(
         { error: 'نشست منقضی شده', needLogin: true },
@@ -72,16 +91,13 @@ export async function GET(request) {
 
       if (error) {
         return Response.json(
-          { error: 'خطا در بازکردن گفتگو' },
+          { error: 'باز نشد: ' + describe(error) },
           { status: 500 }
         );
       }
 
       if (!data) {
-        return Response.json(
-          { error: 'گفتگو پیدا نشد' },
-          { status: 404 }
-        );
+        return Response.json({ error: 'گفتگو پیدا نشد' }, { status: 404 });
       }
 
       return Response.json({ conversation: data });
@@ -96,7 +112,7 @@ export async function GET(request) {
 
     if (error) {
       return Response.json(
-        { error: 'خطا در خواندن گفتگوها' },
+        { error: 'خواندن نشد: ' + describe(error) },
         { status: 500 }
       );
     }
@@ -106,7 +122,7 @@ export async function GET(request) {
     });
   } catch (error) {
     return Response.json(
-      { error: 'خطای سرور در خواندن گفتگوها' },
+      { error: 'خطای سرور: ' + describe(error) },
       { status: 500 }
     );
   }
@@ -115,7 +131,6 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const user = await getUser(request);
-
     if (!user) {
       return Response.json(
         { error: 'نشست منقضی شده', needLogin: true },
@@ -140,10 +155,7 @@ export async function POST(request) {
 
     if (error) {
       return Response.json(
-        {
-          error: 'گفتگو ذخیره نشد',
-          detail: error.message
-        },
+        { error: 'ساخت نشد: ' + describe(error) },
         { status: 500 }
       );
     }
@@ -151,23 +163,15 @@ export async function POST(request) {
     return Response.json({ conversation: data });
   } catch (error) {
     return Response.json(
-      { error: 'خطای سرور در ساخت گفتگو' },
+      { error: 'خطای سرور: ' + describe(error) },
       { status: 500 }
     );
-  if (error) {
-  return Response.json(
-    {
-      error: 'گفتگو ذخیره نشد: ' + error.message
-    },
-    { status: 500 }
-  );
+  }
 }
-
 
 export async function PUT(request) {
   try {
     const user = await getUser(request);
-
     if (!user) {
       return Response.json(
         { error: 'نشست منقضی شده', needLogin: true },
@@ -181,10 +185,7 @@ export async function PUT(request) {
     const messages = cleanMessages(body?.messages);
 
     if (!id) {
-      return Response.json(
-        { error: 'شناسه گفتگو وجود ندارد' },
-        { status: 400 }
-      );
+      return Response.json({ error: 'شناسه نداری' }, { status: 400 });
     }
 
     const changes = {
@@ -206,25 +207,19 @@ export async function PUT(request) {
 
     if (error) {
       return Response.json(
-        {
-          error: 'تغییرات گفتگو ذخیره نشد',
-          detail: error.message
-        },
+        { error: 'ذخیره نشد: ' + describe(error) },
         { status: 500 }
       );
     }
 
     if (!data) {
-      return Response.json(
-        { error: 'گفتگو پیدا نشد' },
-        { status: 404 }
-      );
+      return Response.json({ error: 'گفتگو پیدا نشد' }, { status: 404 });
     }
 
     return Response.json({ conversation: data });
   } catch (error) {
     return Response.json(
-      { error: 'خطای سرور در ذخیره گفتگو' },
+      { error: 'خطای سرور: ' + describe(error) },
       { status: 500 }
     );
   }
@@ -233,7 +228,6 @@ export async function PUT(request) {
 export async function DELETE(request) {
   try {
     const user = await getUser(request);
-
     if (!user) {
       return Response.json(
         { error: 'نشست منقضی شده', needLogin: true },
@@ -245,10 +239,7 @@ export async function DELETE(request) {
     const id = url.searchParams.get('id');
 
     if (!id) {
-      return Response.json(
-        { error: 'شناسه گفتگو وجود ندارد' },
-        { status: 400 }
-      );
+      return Response.json({ error: 'شناسه نداری' }, { status: 400 });
     }
 
     const db = admin();
@@ -261,10 +252,7 @@ export async function DELETE(request) {
 
     if (error) {
       return Response.json(
-        {
-          error: 'گفتگو حذف نشد',
-          detail: error.message
-        },
+        { error: 'حذف نشد: ' + describe(error) },
         { status: 500 }
       );
     }
@@ -272,7 +260,7 @@ export async function DELETE(request) {
     return Response.json({ success: true });
   } catch (error) {
     return Response.json(
-      { error: 'خطای سرور در حذف گفتگو' },
+      { error: 'خطای سرور: ' + describe(error) },
       { status: 500 }
     );
   }
