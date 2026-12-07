@@ -24,6 +24,22 @@ const IDEAS = [
 
 const css = `
 *{box-sizing:border-box}
+.drawer{background:#16141c !important;box-shadow:-20px 0 60px rgba(0,0,0,.55) !important}
+.d-title{color:#f4f1f8 !important}
+.drawer .icon{background:#221f2b !important;border-color:#332f3e !important;color:#cfc9da !important}
+.d-label{color:#9b94aa !important}
+.drawer .item{background:#211e2a !important;border-color:#332f3e !important}
+.drawer .item.active{background:#2e2640 !important;border-color:#54427f !important}
+.drawer .open{color:#eceaf2 !important}
+.drawer .item.active .open{color:#c9b6ff !important}
+.drawer .dt{color:#8f8899 !important}
+.drawer .none{color:#8f8899 !important}
+.drawer .del{background:#3a2026 !important;color:#ff8b8b !important}
+.d-foot{color:#8f8899 !important;border-top-color:#2b2734 !important}
+.d-foot a{color:#b79bff !important}
+.dot-menu{background:#16141c !important;border-color:#2b2734 !important;box-shadow:0 16px 48px rgba(0,0,0,.5) !important}
+.dot-item{color:#f1eef7 !important;border-bottom-color:#2b2734 !important}
+.dot-item.red{color:#ff8b8b !important}
 body{margin:0}
 .app{height:100dvh;display:flex;flex-direction:column;font-family:sans-serif;color:#18181f;background:radial-gradient(circle at 18% 12%,rgba(107,63,231,.12),transparent 26%),radial-gradient(circle at 82% 72%,rgba(255,185,122,.2),transparent 28%),linear-gradient(180deg,#fff 0%,#fff7ee 100%)}
 .bar{border-bottom:1px solid #f0e6dc;background:rgba(255,255,255,.86);backdrop-filter:blur(12px)}
