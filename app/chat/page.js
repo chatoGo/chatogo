@@ -13,8 +13,9 @@ const MODELS = [
 ];
 
 const TELEGRAM = 'https://t.me/poyan_oGo';
-const STORE_KEY = 'chatogo_chats_v1';
-const ACTIVE_KEY = 'chatogo_active_chat_v1';
+const OLD_KEY = 'chatogo_chats_v1';
+const OLD_ACTIVE = 'chatogo_active_chat_v1';
+const MIGRATED = 'chatogo_migrated_v2';
 const PENDING = 'chatogo_pending_message';
 
 const IDEAS = [
@@ -94,13 +95,10 @@ body{margin:0}
 @media(max-width:600px){.ideas{grid-template-columns:1fr}.logo{font-size:18px}.empty h2{font-size:21px}}
 `;
 
-function makeId() {
-  return 'chat_' + Date.now() + '_' + Math.random().toString(16).slice(2);
-}
-
-function todayText() {
+function todayText(iso) {
   try {
-    return new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric' }).format(new Date());
+    const d = iso ? new Date(iso) : new Date();
+    return new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric' }).format(d);
   } catch (e) {
     return '';
   }
@@ -112,21 +110,18 @@ function safeTitle(text) {
   return t.length > 40 ? t.slice(0, 40) + '...' : t;
 }
 
-function emptyChat() {
-  return { id: makeId(), title: 'چت جدید', date: todayText(), messages: [] };
-}
-
 export default function ChatPage() {
   const router = useRouter();
 
   const [ready, setReady] = useState(false);
+  const [userId, setUserId] = useState('');
   const [email, setEmail] = useState('');
   const [credits, setCredits] = useState(0);
   const [plan, setPlan] = useState('free');
   const [limit, setLimit] = useState(15);
   const [model, setModel] = useState('gemini-3.8-flash');
   const [chats, setChats] = useState([]);
-  const [currentId, setCurrentId] = useState('');
+  const [currentId, setCurrentId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -135,10 +130,41 @@ export default function ChatPage() {
   const endRef = useRef(null);
   const taRef = useRef(null);
   const pendingRef = useRef('');
+  const currentRef = useRef(null);
 
-  function save(list, activeId) {
-    localStorage.setItem(STORE_KEY, JSON.stringify(list.slice(0, 40)));
-    localStorage.setItem(ACTIVE_KEY, activeId);
+  useEffect(() => { currentRef.current = currentId; }, [currentId]);
+
+  async function loadChats(uid) {
+    const { data } = await supabase
+      .from('conversations')
+      .select('id, title, updated_at')
+      .eq('user_id', uid)
+      .order('updated_at', { ascending: false })
+      .limit(50);
+    setChats(Array.isArray(data) ? data : []);
+    return Array.isArray(data) ? data : [];
+  }
+
+  async function migrateOld(uid) {
+    try {
+      if (localStorage.getItem(MIGRATED)) return;
+      const raw = localStorage.getItem(OLD_KEY);
+      localStorage.setItem(MIGRATED, '1');
+      if (!raw) return;
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) return;
+      const rows = list
+        .filter(c => Array.isArray(c.messages) && c.messages.length > 0)
+        .slice(0, 20)
+        .map(c => ({
+          user_id: uid,
+          title: c.title || 'چت جدید',
+          messages: c.messages
+        }));
+      if (rows.length > 0) await supabase.from('conversations').insert(rows);
+      localStorage.removeItem(OLD_KEY);
+      localStorage.removeItem(OLD_ACTIVE);
+    } catch (e) {}
   }
 
   useEffect(() => {
@@ -146,6 +172,9 @@ export default function ChatPage() {
       const { data } = await supabase.auth.getSession();
       const session = data?.session;
       if (!session) { router.replace('/login'); return; }
+
+      const uid = session.user.id;
+      setUserId(uid);
 
       try {
         const res = await fetch('/api/me', { headers: { Authorization: 'Bearer ' + session.access_token } });
@@ -162,9 +191,8 @@ export default function ChatPage() {
       const savedModel = localStorage.getItem('chatogo_model');
       if (savedModel && MODELS.some(m => m.id === savedModel)) setModel(savedModel);
 
-      let list = [];
-      try { list = JSON.parse(localStorage.getItem(STORE_KEY) || '[]'); } catch (e) { list = []; }
-      if (!Array.isArray(list) || list.length === 0) list = [emptyChat()];
+      await migrateOld(uid);
+      const list = await loadChats(uid);
 
       let pending = '';
       try {
@@ -172,28 +200,20 @@ export default function ChatPage() {
         localStorage.removeItem(PENDING);
       } catch (e) {}
 
-      let active;
-
       if (pending) {
-        const first = list[0];
-        if (first && Array.isArray(first.messages) && first.messages.length === 0) {
-          active = first.id;
-        } else {
-          const fresh = emptyChat();
-          list = [fresh, ...list];
-          active = fresh.id;
-        }
         pendingRef.current = pending;
-      } else {
-        active = localStorage.getItem(ACTIVE_KEY);
-        if (!active || !list.some(c => c.id === active)) active = list[0].id;
+        setCurrentId(null);
+        setMessages([]);
+      } else if (list.length > 0) {
+        const { data: full } = await supabase
+          .from('conversations')
+          .select('id, messages')
+          .eq('id', list[0].id)
+          .single();
+        setCurrentId(list[0].id);
+        setMessages(Array.isArray(full?.messages) ? full.messages : []);
       }
 
-      const cur = list.find(c => c.id === active) || list[0];
-
-      setChats(list);
-      setCurrentId(cur.id);
-      setMessages(Array.isArray(cur.messages) ? cur.messages : []);
       setReady(true);
     }
     load();
@@ -210,23 +230,6 @@ export default function ChatPage() {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
 
-  useEffect(() => {
-    if (!ready || !currentId) return;
-    setChats(prev => {
-      const updated = prev.map(c => {
-        if (c.id !== currentId) return c;
-        let title = c.title;
-        if ((!title || title === 'چت جدید') && messages.length > 0) {
-          const first = messages.find(m => m.role === 'user');
-          if (first) title = safeTitle(first.text);
-        }
-        return { ...c, title, messages };
-      });
-      save(updated, currentId);
-      return updated;
-    });
-  }, [messages, currentId, ready]);
-
   function grow() {
     const el = taRef.current;
     if (!el) return;
@@ -242,40 +245,38 @@ export default function ChatPage() {
   function newChat() {
     if (loading) return;
     setMenu(false);
-    if (messages.length === 0) return;
-    const item = emptyChat();
-    const next = [item, ...chats];
-    setChats(next);
-    setCurrentId(item.id);
+    if (currentId === null && messages.length === 0) return;
+    setCurrentId(null);
     setMessages([]);
     setInput('');
-    save(next, item.id);
   }
 
-  function openChat(id) {
+  async function openChat(id) {
     if (loading) return;
-    const c = chats.find(x => x.id === id);
-    if (!c) return;
-    setCurrentId(id);
-    setMessages(Array.isArray(c.messages) ? c.messages : []);
-    setInput('');
     setMenu(false);
-    localStorage.setItem(ACTIVE_KEY, id);
+    const { data } = await supabase
+      .from('conversations')
+      .select('id, messages')
+      .eq('id', id)
+      .single();
+    setCurrentId(id);
+    setMessages(Array.isArray(data?.messages) ? data.messages : []);
+    setInput('');
   }
 
-  function deleteChat(id) {
+  async function deleteChat(id) {
     if (loading) return;
     if (!confirm('این چت حذف شود؟')) return;
-    let next = chats.filter(c => c.id !== id);
-    if (next.length === 0) next = [emptyChat()];
-    let active = currentId;
+    await supabase.from('conversations').delete().eq('id', id);
+    const list = await loadChats(userId);
     if (id === currentId) {
-      active = next[0].id;
-      setMessages(Array.isArray(next[0].messages) ? next[0].messages : []);
-      setCurrentId(active);
+      if (list.length > 0) {
+        await openChat(list[0].id);
+      } else {
+        setCurrentId(null);
+        setMessages([]);
+      }
     }
-    setChats(next);
-    save(next, active);
   }
 
   async function logout() {
@@ -283,15 +284,44 @@ export default function ChatPage() {
     router.replace('/login');
   }
 
+  async function saveChat(allMessages) {
+    try {
+      const id = currentRef.current;
+      const firstUser = allMessages.find(m => m.role === 'user');
+      const title = safeTitle(firstUser ? firstUser.text : '');
+
+      if (id) {
+        await supabase
+          .from('conversations')
+          .update({ messages: allMessages, updated_at: new Date().toISOString() })
+          .eq('id', id);
+      } else {
+        const { data } = await supabase
+          .from('conversations')
+          .insert({ user_id: userId, title, messages: allMessages })
+          .select('id')
+          .single();
+        if (data?.id) {
+          setCurrentId(data.id);
+          currentRef.current = data.id;
+        }
+      }
+      await loadChats(userId);
+    } catch (e) {}
+  }
+
   async function send(preset) {
     const text = (preset !== undefined ? preset : input).trim();
     if (!text || loading) return;
 
     const history = messages.filter(m => !m.error);
-    setMessages(m => [...m, { role: 'user', text }]);
+    const withUser = [...messages, { role: 'user', text }];
+    setMessages(withUser);
     setInput('');
     setLoading(true);
     if (taRef.current) taRef.current.style.height = 'auto';
+
+    let finalMessages = withUser;
 
     try {
       const { data } = await supabase.auth.getSession();
@@ -314,15 +344,19 @@ export default function ChatPage() {
 
       if (out.reply) {
         const note = out.fallback ? 'مدل انتخابی شلوغ بود، مدل سریع‌تر جواب داد' : '';
-        setMessages(m => [...m, { role: 'ai', text: out.reply, note }]);
+        finalMessages = [...withUser, { role: 'ai', text: out.reply, note }];
       } else {
-        setMessages(m => [...m, { role: 'ai', text: out.error || 'خطای نامشخص', error: true, outOfCredits: !!out.outOfCredits }]);
+        finalMessages = [...withUser, { role: 'ai', text: out.error || 'خطای نامشخص', error: true, outOfCredits: !!out.outOfCredits }];
       }
     } catch (e) {
-      setMessages(m => [...m, { role: 'ai', text: 'اتصال برقرار نشد، دوباره امتحان کن', error: true }]);
+      finalMessages = [...withUser, { role: 'ai', text: 'اتصال برقرار نشد، دوباره امتحان کن', error: true }];
     }
 
+    setMessages(finalMessages);
     setLoading(false);
+
+    const hasReply = finalMessages.some(m => m.role === 'ai' && !m.error);
+    if (hasReply) await saveChat(finalMessages);
   }
 
   if (!ready) return <div className="load">در حال بارگذاری...</div>;
@@ -353,7 +387,7 @@ export default function ChatPage() {
             <div key={c.id} className={'item' + (c.id === currentId ? ' active' : '')}>
               <button className="open" onClick={() => openChat(c.id)}>
                 <span className="t">{c.title || 'چت جدید'}</span>
-                <span className="dt">{c.date || ''}</span>
+                <span className="dt">{todayText(c.updated_at)}</span>
               </button>
               <button className="del" onClick={() => deleteChat(c.id)} aria-label="حذف">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
@@ -365,7 +399,7 @@ export default function ChatPage() {
         <div className="d-foot">
           {email}
           <br />
-          چت‌ها روی همین دستگاه ذخیره می‌شوند
+          چت‌ها در حساب تو ذخیره می‌شوند
         </div>
       </aside>
 
