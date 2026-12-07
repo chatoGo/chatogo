@@ -96,32 +96,36 @@ async function makeImage(prompt) {
 }
 
 async function saveImage(db, userId, base64, prompt) {
-  try {
-    const bytes = b64ToBytes(base64);
-    const name = Date.now() + '-' + Math.random().toString(16).slice(2, 8) + '.jpg';
-    const path = userId + '/' + name;
+  const bytes = b64ToBytes(base64);
+  const name = Date.now() + '-' + Math.random().toString(16).slice(2, 8) + '.jpg';
+  const path = userId + '/' + name;
 
-    const { error: upError } = await db.storage
-      .from(BUCKET)
-      .upload(path, bytes, { contentType: 'image/jpeg', upsert: false });
+  const { error: upError } = await db.storage
+    .from(BUCKET)
+    .upload(path, bytes, { contentType: 'image/jpeg', upsert: false });
 
-    if (upError) return null;
-
-    const { data: pub } = db.storage.from(BUCKET).getPublicUrl(path);
-    const url = pub?.publicUrl || '';
-    if (!url) return null;
-
-    const { data, error } = await db
-      .from('images')
-      .insert({ user_id: userId, prompt: prompt.slice(0, 700), url, path })
-      .select('id, prompt, url, created_at')
-      .single();
-
-    if (error) return null;
-    return data;
-  } catch (e) {
-    return null;
+  if (upError) {
+    return { ok: false, reason: 'upload: ' + (upError.message || 'نامشخص') };
   }
+
+  const { data: pub } = db.storage.from(BUCKET).getPublicUrl(path);
+  const url = pub?.publicUrl || '';
+
+  if (!url) {
+    return { ok: false, reason: 'no public url' };
+  }
+
+  const { data, error } = await db
+    .from('images')
+    .insert({ user_id: userId, prompt: prompt.slice(0, 700), url, path })
+    .select('id, prompt, url, created_at')
+    .single();
+
+  if (error) {
+    return { ok: false, reason: 'insert: ' + (error.message || 'نامشخص') };
+  }
+
+  return { ok: true, row: data };
 }
 
 async function trimOld(db, userId) {
