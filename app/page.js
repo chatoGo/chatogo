@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { supabase } from '../lib/supabase';
 
 const TELEGRAM = 'https://t.me/poyan_oGo';
 const PENDING = 'chatogo_pending_message';
@@ -15,9 +16,17 @@ radial-gradient(circle at 80% 70%,rgba(255,185,122,.23),transparent 28%),
 linear-gradient(180deg,#fff 0%,#fff7ee 100%)}
 .wrap{max-width:980px;margin:0 auto;padding:0 18px}
 .nav{height:76px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.nav-side{display:flex;align-items:center;gap:9px;position:relative}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:#111}
 .mark{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#6B3FE7,#ff8a3d);display:grid;place-items:center;box-shadow:0 10px 25px rgba(107,63,231,.24)}
 .logo-text{font-size:28px;font-weight:900;letter-spacing:-.5px}
+.hicon{width:42px;height:42px;border-radius:13px;border:1px solid #eee2d8;background:#fff;display:grid;place-items:center;color:#3a3446;padding:0}
+.dot-wrap{position:relative}
+.dot-menu{position:absolute;top:50px;left:0;min-width:175px;background:#fff;border:1px solid #f0e8df;border-radius:18px;box-shadow:0 16px 48px rgba(40,25,15,.14);z-index:30;overflow:hidden;display:none}
+.dot-menu.open{display:block}
+.dot-item{display:block;width:100%;text-align:right;padding:13px 16px;font-size:14px;font-weight:800;color:#201c2c;background:transparent;border:0;border-bottom:1px solid #f6efe8;font-family:inherit;text-decoration:none}
+.dot-item:last-child{border-bottom:0}
+.dot-item.red{color:#b02a2a}
 .alert{background:#080808;color:#fff;margin:0 -18px;padding:12px 18px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:14px;line-height:1.8;text-align:center}
 .hero{padding:40px 0 24px;text-align:center}
 .hero h1{font-size:34px;line-height:1.35;margin:0 0 12px;font-weight:900;letter-spacing:-.8px}
@@ -48,6 +57,23 @@ linear-gradient(180deg,#fff 0%,#fff7ee 100%)}
 .badge.pro{background:#fff0df;color:#e36a16}
 .footer{padding:30px 0 24px;color:#8b8794;text-align:center;font-size:13px}
 .footer a{color:#6B3FE7;text-decoration:none;font-weight:800}
+.overlay{position:fixed;inset:0;background:rgba(20,15,30,.35);z-index:20;opacity:0;pointer-events:none;transition:opacity .2s}
+.overlay.open{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;height:100dvh;width:300px;max-width:86vw;background:#fff;z-index:21;transform:translateX(105%);transition:transform .25s;display:flex;flex-direction:column;border-radius:24px 0 0 24px;box-shadow:-20px 0 60px rgba(40,25,15,.18)}
+.drawer.open{transform:translateX(0)}
+.d-head{display:flex;align-items:center;justify-content:space-between;padding:16px}
+.d-title{font-size:17px;font-weight:900}
+.icon{width:38px;height:38px;border-radius:12px;border:1px solid #eee2d8;background:#fff;display:grid;place-items:center;color:#3a3446;padding:0}
+.newchat{margin:0 16px 12px;border:0;border-radius:16px;background:#6B3FE7;color:#fff;padding:14px;font-size:15px;font-weight:900;font-family:inherit;text-decoration:none;text-align:center;display:block}
+.d-label{font-size:12px;color:#8c8797;margin:4px 18px 8px;font-weight:900}
+.list{flex:1;overflow-y:auto;padding:0 12px 12px;display:flex;flex-direction:column;gap:7px}
+.none{color:#9a95a6;font-size:12px;text-align:center;padding:16px 8px;line-height:2}
+.item{display:flex;align-items:center;border:1px solid #f0e8df;border-radius:15px;background:#fff;padding:4px}
+.open{flex:1;min-width:0;border:0;background:transparent;text-align:right;padding:8px;font-family:inherit;font-size:13px;color:#332d40;line-height:1.6}
+.t{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dt{display:block;color:#9a95a6;font-size:10px;font-weight:400}
+.d-foot{padding:12px 16px 18px;border-top:1px solid #f3ece4;color:#9a95a6;font-size:11px;line-height:1.9;text-align:center}
+.d-foot a{color:#6B3FE7;text-decoration:none;font-weight:900}
 @media(min-width:900px){.hero h1{font-size:46px}}
 @media(max-width:680px){
 .nav{height:68px}
@@ -59,9 +85,51 @@ linear-gradient(180deg,#fff 0%,#fff7ee 100%)}
 }
 `;
 
+function dateText(iso) {
+  try {
+    const d = iso ? new Date(iso) : new Date();
+    return new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric' }).format(d);
+  } catch (e) { return ''; }
+}
+
 export default function Home() {
   const router = useRouter();
   const [text, setText] = useState('');
+  const [menu, setMenu] = useState(false);
+  const [dotMenu, setDotMenu] = useState(false);
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [chats, setChats] = useState([]);
+  const dotRef = useRef(null);
+
+  useEffect(() => {
+    function handleClick(e) {
+      if (dotRef.current && !dotRef.current.contains(e.target)) setDotMenu(false);
+    }
+    document.addEventListener('mousedown', handleClick);
+    document.addEventListener('touchstart', handleClick);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('touchstart', handleClick);
+    };
+  }, []);
+
+  useEffect(() => {
+    async function load() {
+      const { data } = await supabase.auth.getSession();
+      const session = data?.session;
+      if (!session) { setLoggedIn(false); return; }
+
+      setLoggedIn(true);
+      try {
+        const res = await fetch('/api/conversations', {
+          headers: { Authorization: 'Bearer ' + session.access_token }
+        });
+        const out = await res.json();
+        setChats(Array.isArray(out?.conversations) ? out.conversations : []);
+      } catch (e) {}
+    }
+    load();
+  }, []);
 
   function handleSend() {
     const t = text.trim();
@@ -78,12 +146,72 @@ export default function Home() {
     }
   }
 
+  async function logout() {
+    await supabase.auth.signOut();
+    setLoggedIn(false);
+    setChats([]);
+    setDotMenu(false);
+  }
+
   return (
     <main dir="rtl" className="page">
       <style dangerouslySetInnerHTML={{ __html: css }} />
 
+      <div className={'overlay' + (menu ? ' open' : '')} onClick={() => setMenu(false)} />
+
+      <aside className={'drawer' + (menu ? ' open' : '')}>
+        <div className="d-head">
+          <span className="d-title">گفتگوها</span>
+          <button className="icon" onClick={() => setMenu(false)} aria-label="بستن">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <a className="newchat" href="/chat">+ چت جدید</a>
+        <div className="d-label">چت‌های قبلی</div>
+
+        <div className="list">
+          {!loggedIn && (
+            <div className="none">
+              برای دیدن چت‌هایت
+              <br />
+              اول وارد شو
+            </div>
+          )}
+
+          {loggedIn && chats.length === 0 && (
+            <div className="none">هنوز گفتگویی ذخیره نشده</div>
+          )}
+
+          {chats.map(c => (
+            <div key={c.id} className="item">
+              <a className="open" href="/chat">
+                <span className="t">{c.title || 'چت جدید'}</span>
+                <span className="dt">{dateText(c.updated_at)}</span>
+              </a>
+            </div>
+          ))}
+        </div>
+
+        <div className="d-foot">
+          {loggedIn
+            ? <a href="/account">حساب من</a>
+            : <a href="/login">ورود به حساب</a>}
+        </div>
+      </aside>
+
       <div className="wrap">
         <nav className="nav">
+          <div className="nav-side">
+            <button className="hicon" onClick={() => setMenu(true)} aria-label="گفتگوها">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"/>
+              </svg>
+            </button>
+          </div>
+
           <a href="/" className="brand">
             <span className="mark">
               <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
@@ -93,7 +221,29 @@ export default function Home() {
             <span className="logo-text">چت‌اُگو</span>
           </a>
 
-          <a className="btn primary" href="/login">ورود</a>
+          <div className="nav-side">
+            <div className="dot-wrap" ref={dotRef}>
+              <button className="hicon" onClick={() => setDotMenu(v => !v)} aria-label="بیشتر">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="5" r="1.5" fill="currentColor"/>
+                  <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+                  <circle cx="12" cy="19" r="1.5" fill="currentColor"/>
+                </svg>
+              </button>
+
+              <div className={'dot-menu' + (dotMenu ? ' open' : '')}>
+                <a className="dot-item" href="/chat" onClick={() => setDotMenu(false)}>چت</a>
+                <a className="dot-item" href="/image" onClick={() => setDotMenu(false)}>ساخت عکس</a>
+                {loggedIn && (
+                  <a className="dot-item" href="/account" onClick={() => setDotMenu(false)}>حساب من</a>
+                )}
+                <a className="dot-item" href={TELEGRAM} target="_blank" rel="noreferrer" onClick={() => setDotMenu(false)}>اشتراک ویژه</a>
+                {loggedIn
+                  ? <button className="dot-item red" onClick={logout}>خروج از حساب</button>
+                  : <a className="dot-item" href="/login" onClick={() => setDotMenu(false)}>ورود</a>}
+              </div>
+            </div>
+          </div>
         </nav>
 
         <div className="alert">
