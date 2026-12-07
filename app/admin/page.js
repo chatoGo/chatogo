@@ -11,7 +11,7 @@ body{margin:0}
 .wrap{max-width:720px;margin:0 auto}
 .head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
 .title{font-size:22px;font-weight:900}
-.back{text-decoration:none;border:1px solid #eee2d8;background:#fff;color:#4a4458;border-radius:14px;padding:10px 14px;font-size:13px;font-weight:800}
+.back{display:inline-block;text-decoration:none;border:1px solid #eee2d8;background:#fff;color:#4a4458;border-radius:14px;padding:10px 14px;font-size:13px;font-weight:800}
 .stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-bottom:16px}
 .stat{background:#fff;border:1px solid #f0e8df;border-radius:18px;padding:13px;text-align:center}
 .stat b{display:block;font-size:22px;color:#6B3FE7}
@@ -39,10 +39,9 @@ body{margin:0}
 .act:disabled{opacity:.5}
 .none{text-align:center;color:#9a95a6;font-size:13px;padding:18px;line-height:2}
 .load{height:100dvh;display:grid;place-items:center;color:#6b6676;font-family:sans-serif;background:#fff7ee}
-.deny{max-width:460px;margin:40px auto;background:#fff;border:1px solid #ffd9d9;border-radius:24px;padding:22px;text-align:center}
-.deny h2{color:#b02a2a;font-size:19px;margin:0 0 12px}
-.deny p{color:#75707f;font-size:13px;line-height:2;margin:0 0 10px}
-.box{background:#fff7ee;border:1px solid #f3e6d8;border-radius:14px;padding:11px;margin:12px 0;font-size:12px;direction:ltr;text-align:left;word-break:break-all;color:#332d40;line-height:1.8}
+.deny{max-width:420px;margin:60px auto;background:#fff;border:1px solid #f0e8df;border-radius:24px;padding:24px;text-align:center}
+.deny h2{font-size:20px;margin:0 0 10px}
+.deny p{color:#75707f;font-size:14px;line-height:2;margin:0 0 16px}
 @media(max-width:480px){.stats{grid-template-columns:1fr}.acts{grid-template-columns:1fr}}
 `;
 
@@ -60,7 +59,6 @@ export default function AdminPage() {
 
   const [ready, setReady] = useState(false);
   const [allowed, setAllowed] = useState(false);
-  const [debug, setDebug] = useState(null);
   const [stats, setStats] = useState(null);
   const [email, setEmail] = useState('');
   const [users, setUsers] = useState([]);
@@ -69,13 +67,9 @@ export default function AdminPage() {
   const [message, setMessage] = useState('');
   const [isError, setIsError] = useState(false);
 
-  async function token() {
-    const { data } = await supabase.auth.getSession();
-    return data?.session?.access_token || '';
-  }
-
   async function api(path, options) {
-    const t = await token();
+    const { data } = await supabase.auth.getSession();
+    const t = data?.session?.access_token || '';
     if (!t) {
       router.replace('/login');
       return null;
@@ -85,20 +79,15 @@ export default function AdminPage() {
       ...options,
       headers: {
         'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + t,
-        ...(options?.headers || {})
+        Authorization: 'Bearer ' + t
       }
     });
 
-    const raw = await res.text();
-    let out = {};
     try {
-      out = JSON.parse(raw);
+      return JSON.parse(await res.text());
     } catch (e) {
-      out = { error: 'پاسخ نامفهوم از سرور' };
+      return { error: 'پاسخ نامفهوم از سرور' };
     }
-
-    return out;
   }
 
   useEffect(() => {
@@ -114,14 +103,6 @@ export default function AdminPage() {
       if (out?.stats) {
         setAllowed(true);
         setStats(out.stats);
-      } else {
-        setAllowed(false);
-        setDebug({
-          error: out?.error || 'بدون پیام',
-          signedInEmail: out?.signedInEmail || '',
-          adminEmail: out?.adminEmail || '',
-          browserEmail: data.session.user.email || ''
-        });
       }
 
       setReady(true);
@@ -174,9 +155,10 @@ export default function AdminPage() {
       setIsError(true);
       setMessage(out.error);
     } else if (out?.success) {
-      setIsError(false);
       setMessage(out.message || 'انجام شد');
       await search();
+      setIsError(false);
+      setMessage(out.message || 'انجام شد');
     }
 
     setWorking('');
@@ -191,19 +173,8 @@ export default function AdminPage() {
       <main dir="rtl" className="page">
         <style dangerouslySetInnerHTML={{ __html: css }} />
         <div className="deny">
-          <h2>دسترسی ندارید</h2>
-          <p>اطلاعات زیر را برای بررسی بفرست:</p>
-
-          <div className="box">
-            پیام سرور: {debug?.error || '-'}
-            <br />
-            ایمیل در مرورگر: {debug?.browserEmail || '-'}
-            <br />
-            ایمیل دیده‌شده در سرور: {debug?.signedInEmail || '-'}
-            <br />
-            ایمیل ادمین در کد: {debug?.adminEmail || '-'}
-          </div>
-
+          <h2>صفحه پیدا نشد</h2>
+          <p>این بخش برای حساب شما در دسترس نیست.</p>
           <a className="back" href="/chat">بازگشت به چت</a>
         </div>
       </main>
@@ -222,18 +193,9 @@ export default function AdminPage() {
 
         {stats && (
           <div className="stats">
-            <div className="stat">
-              <b>{stats.totalUsers}</b>
-              <span>کل کاربران</span>
-            </div>
-            <div className="stat">
-              <b>{stats.proUsers}</b>
-              <span>کاربر ویژه</span>
-            </div>
-            <div className="stat">
-              <b>{stats.totalChats}</b>
-              <span>کل گفتگوها</span>
-            </div>
+            <div className="stat"><b>{stats.totalUsers}</b><span>کل کاربران</span></div>
+            <div className="stat"><b>{stats.proUsers}</b><span>کاربر ویژه</span></div>
+            <div className="stat"><b>{stats.totalChats}</b><span>کل گفتگوها</span></div>
           </div>
         )}
 
@@ -268,9 +230,7 @@ export default function AdminPage() {
               <span className={'tag ' + (u.profile?.plan === 'pro' ? 'pro' : 'free')}>
                 {u.profile?.plan === 'pro' ? 'ویژه' : 'رایگان'}
               </span>
-
               <span className="tag credits">{u.profile?.credits ?? 0} کردیت</span>
-
               {u.profile?.plan === 'pro' && (
                 <span className="tag date">تا {dateText(u.profile?.plan_expires_at)}</span>
               )}
@@ -279,7 +239,7 @@ export default function AdminPage() {
             <div className="acts">
               <button
                 className="act main"
-                disabled={working === u.id + 'set_pro'}
+                disabled={working !== ''}
                 onClick={() => doAction(u.id, 'set_pro', { days: 30 })}
               >
                 ویژه ۳۰ روزه
@@ -287,7 +247,7 @@ export default function AdminPage() {
 
               <button
                 className="act"
-                disabled={working === u.id + 'set_pro'}
+                disabled={working !== ''}
                 onClick={() => doAction(u.id, 'set_pro', { days: 90 })}
               >
                 ویژه ۹۰ روزه
@@ -295,7 +255,7 @@ export default function AdminPage() {
 
               <button
                 className="act"
-                disabled={working === u.id + 'add_credits'}
+                disabled={working !== ''}
                 onClick={() => doAction(u.id, 'add_credits', { amount: 50 })}
               >
                 +۵۰ کردیت
@@ -303,11 +263,9 @@ export default function AdminPage() {
 
               <button
                 className="act danger"
-                disabled={working === u.id + 'set_free'}
+                disabled={working !== ''}
                 onClick={() => {
-                  if (confirm('این کاربر به حساب رایگان برگردد؟')) {
-                    doAction(u.id, 'set_free');
-                  }
+                  if (confirm('این کاربر به حساب رایگان برگردد؟')) doAction(u.id, 'set_free');
                 }}
               >
                 برگشت به رایگان
