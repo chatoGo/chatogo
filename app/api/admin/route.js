@@ -65,12 +65,13 @@ async function verifyAdmin(request) {
 
   const allowedEmail = ADMIN_EMAIL.trim().toLowerCase();
 
-  if (signedInEmail !== allowedEmail) {
+    if (signedInEmail !== allowedEmail) {
     return {
       ok: false,
       status: 403,
       error: 'این حساب مدیر نیست',
-      signedInEmail
+      signedInEmail,
+      adminEmail: allowedEmail
     };
   }
 
