@@ -275,9 +275,10 @@ export async function POST(request) {
 
     if (!access.ok) {
       return Response.json(
-        {
+                {
           error: access.error,
-          signedInEmail: access.signedInEmail || ''
+          signedInEmail: access.signedInEmail || '',
+          adminEmail: access.adminEmail || ''
         },
         { status: access.status }
       );
