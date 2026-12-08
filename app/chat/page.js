@@ -15,6 +15,10 @@ const MODELS = [
 const TELEGRAM = 'https://t.me/poyan_oGo';
 const PENDING = 'chatogo_pending_message';
 
+const FREE_CHARS = 8000;
+const STEP_CHARS = 8000;
+const MAX_CHARS = 30000;
+
 const IDEAS = [
   'یک متن تبلیغاتی کوتاه برای اینستاگرام بنویس',
   'این جمله را به انگلیسی روان ترجمه کن',
@@ -59,11 +63,10 @@ body{margin:0}
 .tab.on{background:#6B3FE7;color:#fff;border-color:#6B3FE7}
 .dot-wrap{position:relative}
 .dot-btn{width:38px;height:38px;border-radius:12px;border:1px solid #eee2d8;background:#fff;display:grid;place-items:center;color:#3a3446;padding:0}
-.dot-menu{position:absolute;top:46px;left:0;min-width:170px;background:#fff;border:1px solid #f0e8df;border-radius:18px;box-shadow:0 16px 48px rgba(40,25,15,.14);z-index:30;overflow:hidden;display:none}
+.dot-menu{position:absolute;top:46px;left:0;min-width:170px;border:1px solid #f0e8df;border-radius:18px;z-index:30;overflow:hidden;display:none}
 .dot-menu.open{display:block}
-.dot-item{display:block;width:100%;text-align:right;padding:13px 16px;font-size:14px;font-weight:800;color:#201c2c;background:transparent;border:0;border-bottom:1px solid #f6efe8;font-family:inherit;text-decoration:none}
+.dot-item{display:block;width:100%;text-align:right;padding:13px 16px;font-size:14px;font-weight:800;background:transparent;border:0;border-bottom:1px solid #f6efe8;font-family:inherit;text-decoration:none}
 .dot-item:last-child{border-bottom:0}
-.dot-item.red{color:#b02a2a}
 .body{flex:1;overflow-y:auto}
 .body-in{max-width:860px;margin:0 auto;padding:16px 14px}
 .empty{text-align:center;padding:30px 0 10px}
@@ -93,8 +96,13 @@ body{margin:0}
 .cursor{display:inline-block;width:8px;height:16px;background:#6B3FE7;border-radius:2px;margin-top:4px;animation:c 1s infinite}
 @keyframes c{0%,50%{opacity:1}51%,100%{opacity:0}}
 .foot{border-top:1px solid #f0e6dc;background:rgba(255,255,255,.9)}
-.foot-in{max-width:860px;margin:0 auto;padding:12px 14px}
+.foot-in{max-width:860px;margin:0 auto;padding:10px 14px 12px}
+.meta{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 6px 7px;font-size:11px;font-weight:800}
+.meta-l{color:#9a95a6}
+.meta-r{color:#6B3FE7}
+.meta-r.warn-c{color:#d93a3a}
 .box{background:#fff;border:1px solid #f0e8df;border-radius:24px;box-shadow:0 18px 50px rgba(60,35,20,.1);padding:10px 12px;display:flex;align-items:flex-end;gap:9px}
+.box.over{border-color:#ffd0d0}
 .ta{flex:1;border:0;outline:0;resize:none;font-family:inherit;font-size:16px;line-height:1.9;color:#18181f;background:transparent;max-height:120px;padding:8px 2px}
 .send{width:44px;height:44px;border-radius:15px;border:0;background:#6B3FE7;display:grid;place-items:center}
 .send:disabled{background:#d8cdf5}
@@ -133,6 +141,11 @@ function safeTitle(text) {
   return t.length > 40 ? t.slice(0, 40) + '...' : t;
 }
 
+function extraCost(length) {
+  if (length <= FREE_CHARS) return 0;
+  return Math.ceil((length - FREE_CHARS) / STEP_CHARS);
+}
+
 export default function ChatPage() {
   const router = useRouter();
 
@@ -163,9 +176,7 @@ export default function ChatPage() {
 
   useEffect(() => {
     function handleClick(e) {
-      if (dotRef.current && !dotRef.current.contains(e.target)) {
-        setDotMenu(false);
-      }
+      if (dotRef.current && !dotRef.current.contains(e.target)) setDotMenu(false);
     }
     document.addEventListener('mousedown', handleClick);
     document.addEventListener('touchstart', handleClick);
@@ -394,6 +405,10 @@ export default function ChatPage() {
   async function send(preset) {
     const text = (preset !== undefined ? preset : input).trim();
     if (!text || loading) return;
+    if (text.length > MAX_CHARS) {
+      setSaveError('پیامت خیلی طولانیه. حداکثر ' + MAX_CHARS + ' کاراکتر. متن را در چند پیام جدا بفرست.');
+      return;
+    }
 
     const history = messages.filter(m => !m.error);
     const withUser = [...messages, { role: 'user', text }];
@@ -402,6 +417,7 @@ export default function ChatPage() {
     setInput('');
     setLoading(true);
     setStreamText('');
+    setSaveError('');
 
     if (taRef.current) taRef.current.style.height = 'auto';
 
@@ -457,6 +473,12 @@ export default function ChatPage() {
 
   const current = MODELS.find(m => m.id === model) || MODELS[0];
   const low = credits < current.cost;
+
+  const len = input.length;
+  const extra = extraCost(len);
+  const totalCost = current.cost + extra;
+  const over = len > MAX_CHARS;
+  const nearMax = len > MAX_CHARS - 3000;
 
   return (
     <div dir="rtl" className="app">
@@ -628,7 +650,20 @@ export default function ChatPage() {
 
       <footer className="foot">
         <div className="foot-in">
-          <div className="box">
+          {len > 0 && (
+            <div className="meta">
+              <span className="meta-l">{len.toLocaleString('fa-IR')} کاراکتر</span>
+              <span className={over || nearMax ? 'meta-r warn-c' : 'meta-r'}>
+                {over
+                  ? 'خیلی طولانی، کوتاه‌ترش کن'
+                  : extra > 0
+                    ? 'پیام بلند · ' + totalCost + ' کردیت'
+                    : totalCost + ' کردیت'}
+              </span>
+            </div>
+          )}
+
+          <div className={'box' + (over ? ' over' : '')}>
             <textarea
               ref={taRef}
               className="ta"
@@ -638,7 +673,7 @@ export default function ChatPage() {
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
               placeholder="هرچی می‌خوای بپرس..."
             />
-            <button className="send" onClick={() => send()} disabled={loading} aria-label="ارسال">
+            <button className="send" onClick={() => send()} disabled={loading || over} aria-label="ارسال">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                 <path d="M12 19V5M12 5l-6 6M12 5l6 6" stroke="white" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
