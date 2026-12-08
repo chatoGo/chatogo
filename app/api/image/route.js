@@ -29,6 +29,13 @@ async function getUser(token) {
   return data.user;
 }
 
+function tokenOf(request) {
+  const authHeader = request.headers.get('authorization') || '';
+  return authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7)
+    : '';
+}
+
 async function buildPrompt(text) {
   if (!process.env.GEMINI_API_KEY) return text;
 
@@ -104,7 +111,72 @@ async function makeImage(prompt) {
   return 'data:image/jpeg;base64,' + out.image;
 }
 
-export async function GET() {
+async function refundCredits(db, userId, back) {
+  try {
+    await db
+      .from('profiles')
+      .update({ credits: back })
+      .eq('id', userId);
+  } catch (e) {}
+}
+
+async function refundImageSlot(db, userId) {
+  try {
+    await db.rpc('refund_image_slot', {
+      p_user_id: userId
+    });
+  } catch (e) {}
+}
+
+export async function GET(request) {
+  const token = tokenOf(request);
+
+  if (token) {
+    const user = await getUser(token);
+
+    if (!user) {
+      return Response.json(
+        {
+          error: 'نشست منقضی شده',
+          needLogin: true
+        },
+        { status: 401 }
+      );
+    }
+
+    const db = admin();
+
+    const { data: usageRows, error: usageError } = await db.rpc('get_image_usage', {
+      p_user_id: user.id
+    });
+
+    if (usageError) {
+      return Response.json(
+        {
+          error: 'وضعیت سقف عکس خوانده نشد'
+        },
+        { status: 500 }
+      );
+    }
+
+    const usage = Array.isArray(usageRows)
+      ? usageRows[0]
+      : usageRows;
+
+    return Response.json({
+      ok: true,
+      type: 'image',
+      engine: 'flux',
+      cost: IMAGE_COST,
+      imageUsage: {
+        used: usage?.used_count ?? 0,
+        limit: usage?.daily_limit ?? 3,
+        remaining: usage?.remaining_count ?? 3,
+        plan: usage?.current_plan || 'free'
+      }
+    });
+  }
+
   let ai = false;
 
   try {
@@ -130,10 +202,7 @@ export async function POST(request) {
       );
     }
 
-    const authHeader = request.headers.get('authorization') || '';
-    const token = authHeader.startsWith('Bearer ')
-      ? authHeader.slice(7)
-      : '';
+    const token = tokenOf(request);
 
     if (!token) {
       return Response.json(
@@ -176,14 +245,49 @@ export async function POST(request) {
 
     const db = admin();
 
+    const { data: slotRows, error: slotError } = await db.rpc('consume_image_slot', {
+      p_user_id: user.id
+    });
+
+    if (slotError) {
+      return Response.json(
+        {
+          error: 'خطا در بررسی سقف عکس'
+        },
+        { status: 500 }
+      );
+    }
+
+    const slot = Array.isArray(slotRows)
+      ? slotRows[0]
+      : slotRows;
+
+    if (!slot || !slot.success) {
+      return Response.json(
+        {
+          error: slot?.error_message || 'سقف ساخت تصویر امروزت پر شده',
+          outOfImages: true,
+          imageUsed: slot?.used_count ?? 0,
+          imageLimit: slot?.daily_limit ?? 3,
+          imageRemaining: 0,
+          plan: slot?.current_plan || 'free'
+        },
+        { status: 429 }
+      );
+    }
+
     const { data: rows, error: rpcError } = await db.rpc('consume_credits', {
       p_user_id: user.id,
       p_cost: IMAGE_COST
     });
 
     if (rpcError) {
+      await refundImageSlot(db, user.id);
+
       return Response.json(
-        { error: 'خطا در بررسی کردیت' },
+        {
+          error: 'خطا در بررسی کردیت'
+        },
         { status: 500 }
       );
     }
@@ -191,12 +295,17 @@ export async function POST(request) {
     const result = Array.isArray(rows) ? rows[0] : rows;
 
     if (!result || !result.success) {
+      await refundImageSlot(db, user.id);
+
       return Response.json(
         {
           error: result?.error_message || 'کردیت کافی نداری',
           credits: result?.remaining_credits ?? 0,
           plan: result?.current_plan || 'free',
-          outOfCredits: true
+          outOfCredits: true,
+          imageUsed: Math.max((slot.used_count || 1) - 1, 0),
+          imageLimit: slot.daily_limit || 3,
+          imageRemaining: Math.max((slot.daily_limit || 3) - Math.max((slot.used_count || 1) - 1, 0), 0)
         },
         { status: 402 }
       );
@@ -212,22 +321,26 @@ export async function POST(request) {
         engine: 'flux',
         usedPrompt: betterPrompt,
         credits: result.remaining_credits,
-        plan: result.current_plan
+        plan: result.current_plan,
+        imageUsed: slot.used_count,
+        imageLimit: slot.daily_limit,
+        imageRemaining: Math.max((slot.daily_limit || 0) - (slot.used_count || 0), 0)
       });
     } catch (e) {
       const back = result.remaining_credits + IMAGE_COST;
 
-      await db
-        .from('profiles')
-        .update({ credits: back })
-        .eq('id', user.id);
+      await refundCredits(db, user.id, back);
+      await refundImageSlot(db, user.id);
 
       return Response.json(
         {
           error: 'تصویر ساخته نشد و کردیتت برگشت. | ' + (e?.message || 'نامعلوم').slice(0, 120),
           credits: back,
           plan: result.current_plan,
-          refunded: true
+          refunded: true,
+          imageUsed: Math.max((slot.used_count || 1) - 1, 0),
+          imageLimit: slot.daily_limit || 3,
+          imageRemaining: Math.max((slot.daily_limit || 3) - Math.max((slot.used_count || 1) - 1, 0), 0)
         },
         { status: 500 }
       );
