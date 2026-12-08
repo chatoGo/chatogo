@@ -54,16 +54,24 @@ body{margin:0}
 .tab.on{background:#6B3FE7;color:#fff;border-color:#6B3FE7}
 .dot-wrap{position:relative}
 .dot-btn{width:38px;height:38px;border-radius:12px;border:1px solid #eee2d8;background:#fff;display:grid;place-items:center;color:#3a3446;padding:0}
-.dot-menu{position:absolute;top:46px;left:0;min-width:170px;background:#fff;border:1px solid #f0e8df;border-radius:18px;box-shadow:0 16px 48px rgba(40,25,15,.14);z-index:30;overflow:hidden;display:none}
+.dot-menu{position:absolute;top:46px;left:0;min-width:170px;border:1px solid #f0e8df;border-radius:18px;z-index:30;overflow:hidden;display:none}
 .dot-menu.open{display:block}
-.dot-item{display:block;width:100%;text-align:right;padding:13px 16px;font-size:14px;font-weight:800;color:#201c2c;background:transparent;border:0;border-bottom:1px solid #f6efe8;font-family:inherit;text-decoration:none}
+.dot-item{display:block;width:100%;text-align:right;padding:13px 16px;font-size:14px;font-weight:800;background:transparent;border:0;border-bottom:1px solid #f6efe8;font-family:inherit;text-decoration:none}
 .dot-item:last-child{border-bottom:0}
-.dot-item.red{color:#b02a2a}
 .body{flex:1}
 .body-in{max-width:860px;margin:0 auto;padding:18px 14px 30px}
-.head{text-align:center;margin-bottom:18px}
+.head{text-align:center;margin-bottom:16px}
 .head h1{font-size:26px;margin:0 0 8px;font-weight:900}
 .head p{color:#75707f;font-size:14px;margin:0;line-height:2}
+.quota{max-width:520px;margin:0 auto 16px;background:#fff;border:1px solid #f0e8df;border-radius:20px;padding:13px 15px;box-shadow:0 12px 34px rgba(60,35,20,.07)}
+.quota-top{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;font-weight:900}
+.quota-left{color:#4a4458}
+.quota-num{color:#6B3FE7}
+.quota-num.full{color:#d93a3a}
+.meter{height:9px;background:#f3eee9;border-radius:999px;overflow:hidden;margin-top:10px}
+.fill{height:100%;background:linear-gradient(90deg,#6B3FE7,#ff8a3d);border-radius:999px;transition:width .3s}
+.fill.full{background:#e59a9a}
+.quota-note{color:#9a95a6;font-size:11px;margin:8px 0 0;line-height:1.8}
 .card{background:#fff;border:1px solid #f0e8df;border-radius:26px;box-shadow:0 18px 50px rgba(60,35,20,.1);padding:16px}
 .ta{width:100%;border:0;outline:0;resize:none;font-family:inherit;font-size:16px;line-height:2;color:#18181f;background:transparent;min-height:76px;padding:4px 2px}
 .ideas{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
@@ -119,10 +127,14 @@ export default function ImagePage() {
   const [historyError, setHistoryError] = useState('');
   const [historyMessage, setHistoryMessage] = useState('');
   const [outOfCredits, setOutOfCredits] = useState(false);
+  const [outOfImages, setOutOfImages] = useState(false);
   const [images, setImages] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [deleting, setDeleting] = useState('');
   const [dotMenu, setDotMenu] = useState(false);
+
+  const [imageUsed, setImageUsed] = useState(0);
+  const [imageLimit, setImageLimit] = useState(3);
 
   const taRef = useRef(null);
   const dotRef = useRef(null);
@@ -142,6 +154,31 @@ export default function ImagePage() {
   async function token() {
     const { data } = await supabase.auth.getSession();
     return data?.session?.access_token || '';
+  }
+
+  function applyUsage(out) {
+    if (typeof out?.imageUsed === 'number') setImageUsed(out.imageUsed);
+    if (typeof out?.imageLimit === 'number') setImageLimit(out.imageLimit);
+  }
+
+  async function loadQuota() {
+    try {
+      const t = await token();
+      if (!t) return;
+
+      const res = await fetch('/api/image', {
+        headers: { Authorization: 'Bearer ' + t }
+      });
+
+      const raw = await res.text();
+      let out = {};
+      try { out = JSON.parse(raw); } catch (e) {}
+
+      if (out?.imageUsage) {
+        setImageUsed(out.imageUsage.used ?? 0);
+        setImageLimit(out.imageUsage.limit ?? 3);
+      }
+    } catch (e) {}
   }
 
   async function loadHistory() {
@@ -166,6 +203,7 @@ export default function ImagePage() {
       const { data } = await supabase.auth.getSession();
       const session = data?.session;
       if (!session) { router.replace('/login'); return; }
+
       try {
         const res = await fetch('/api/me', { headers: { Authorization: 'Bearer ' + session.access_token } });
         const out = await res.json();
@@ -174,6 +212,8 @@ export default function ImagePage() {
         setPlan(out.plan || 'free');
         setLimit(out.limit || 15);
       } catch (e) {}
+
+      await loadQuota();
       await loadHistory();
       setReady(true);
     }
@@ -186,7 +226,10 @@ export default function ImagePage() {
   }
 
   async function saveToHistory(originalPrompt, dataUrl) {
-    if (!dataUrl || !dataUrl.startsWith('data:image/')) { setHistoryError('عکس ساخته شد، ولی فرمتش برای ذخیره مناسب نبود'); return; }
+    if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+      setHistoryError('عکس ساخته شد، ولی فرمتش برای ذخیره مناسب نبود');
+      return;
+    }
     setHistoryError('');
     setHistoryMessage('در حال ذخیره در تاریخچه...');
     try {
@@ -210,7 +253,10 @@ export default function ImagePage() {
         setHistoryMessage('');
         setHistoryError(out.error || 'عکس ساخته شد، ولی در تاریخچه ذخیره نشد');
       }
-    } catch (e) { setHistoryMessage(''); setHistoryError('عکس ساخته شد، ولی ذخیره انجام نشد'); }
+    } catch (e) {
+      setHistoryMessage('');
+      setHistoryError('عکس ساخته شد، ولی ذخیره انجام نشد');
+    }
   }
 
   async function deleteImage(id) {
@@ -237,27 +283,36 @@ export default function ImagePage() {
   async function generate() {
     const text = prompt.trim();
     if (!text || loading) return;
+
     setLoading(true);
     setError('');
     setHistoryError('');
     setHistoryMessage('');
     setOutOfCredits(false);
+    setOutOfImages(false);
     setImageUrl('');
     setUsedPrompt('');
+
     try {
       const t = await token();
       if (!t) { router.replace('/login'); return; }
+
       const res = await fetch('/api/image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t },
         body: JSON.stringify({ prompt: text })
       });
+
       const raw = await res.text();
       let out = {};
       try { out = JSON.parse(raw); } catch (e) {}
+
       if (typeof out.credits === 'number') setCredits(out.credits);
       if (out.plan) setPlan(out.plan);
+      applyUsage(out);
+
       if (out.needLogin) { router.replace('/login'); return; }
+
       if (out.imageUrl) {
         setImageUrl(out.imageUrl);
         setUsedPrompt(out.usedPrompt || '');
@@ -265,14 +320,21 @@ export default function ImagePage() {
       } else {
         setError(out.error || 'خطای نامشخص');
         setOutOfCredits(!!out.outOfCredits);
+        setOutOfImages(!!out.outOfImages);
       }
-    } catch (e) { setError('اتصال برقرار نشد، دوباره امتحان کن'); }
+    } catch (e) {
+      setError('اتصال برقرار نشد، دوباره امتحان کن');
+    }
+
     setLoading(false);
   }
 
   if (!ready) return <div className="load">در حال بارگذاری...</div>;
 
   const low = credits < COST;
+  const remaining = Math.max(imageLimit - imageUsed, 0);
+  const quotaFull = remaining <= 0;
+  const percent = imageLimit > 0 ? Math.min(100, Math.round((imageUsed / imageLimit) * 100)) : 0;
 
   return (
     <div dir="rtl" className="app">
@@ -327,25 +389,63 @@ export default function ImagePage() {
             <p>توضیحت را فارسی بنویس. هر تصویر {COST} کردیت کم می‌کند.</p>
           </div>
 
+          <div className="quota">
+            <div className="quota-top">
+              <span className="quota-left">عکس امروز</span>
+              <span className={quotaFull ? 'quota-num full' : 'quota-num'}>
+                {imageUsed} از {imageLimit}
+              </span>
+            </div>
+
+            <div className="meter">
+              <div className={quotaFull ? 'fill full' : 'fill'} style={{ width: percent + '%' }} />
+            </div>
+
+            <p className="quota-note">
+              {quotaFull
+                ? 'سقف امروزت پر شده. فردا دوباره باز می‌شود.'
+                : 'امروز ' + remaining + ' تصویر دیگر می‌توانی بسازی. هر شب به وقت ایران دوباره پر می‌شود.'}
+            </p>
+          </div>
+
           <div className="card">
-            <textarea ref={taRef} className="ta" value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="مثلاً: پرتره یک مرد جوان با ریش کوتاه در نور غروب" />
+            <textarea
+              ref={taRef}
+              className="ta"
+              value={prompt}
+              onChange={e => setPrompt(e.target.value)}
+              placeholder="مثلاً: پرتره یک مرد جوان با ریش کوتاه در نور غروب"
+            />
+
             <div className="ideas">
               {IDEAS.map((t, i) => <button key={i} className="idea" onClick={() => setPrompt(t)}>{t}</button>)}
             </div>
-            <button className="go" onClick={generate} disabled={loading}>
+
+            <button className="go" onClick={generate} disabled={loading || quotaFull}>
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
                 <path d="M12 3l2.2 4.5L19 9.1l-4.3 2.6L13.5 17 12 13.2 10.5 17l-1.2-5.3L5 9.1l4.8-1.6L12 3z" fill="white"/>
               </svg>
-              {loading ? 'در حال ساخت...' : 'بساز (' + COST + ' کردیت)'}
+              {loading
+                ? 'در حال ساخت...'
+                : quotaFull
+                  ? 'سقف امروز پر شده'
+                  : 'بساز (' + COST + ' کردیت)'}
             </button>
           </div>
 
           {error && (
             <div className="err">
               {error}
-              {outOfCredits && <div><a className="cta" href={TELEGRAM} target="_blank" rel="noreferrer">تهیه اشتراک ویژه</a></div>}
+              {(outOfCredits || outOfImages) && (
+                <div>
+                  <a className="cta" href={TELEGRAM} target="_blank" rel="noreferrer">
+                    {outOfImages ? 'سقف بیشتر با اشتراک ویژه' : 'تهیه اشتراک ویژه'}
+                  </a>
+                </div>
+              )}
             </div>
           )}
+
           {historyError && <div className="err">{historyError}</div>}
           {historyMessage && <div className="okmsg">{historyMessage}</div>}
 
@@ -370,9 +470,11 @@ export default function ImagePage() {
               <span className="hist-title">تاریخچه عکس‌ها</span>
               <span className="hist-sub">{historyLoading ? 'در حال خواندن...' : images.length + ' عکس'}</span>
             </div>
+
             {images.length === 0 && !historyLoading && (
               <div className="empty">هنوز عکسی در تاریخچه ذخیره نشده.<br />اولین عکس را بساز تا اینجا بماند.</div>
             )}
+
             {images.length > 0 && (
               <div className="grid">
                 {images.map(img => (
@@ -381,7 +483,9 @@ export default function ImagePage() {
                     <div className="item-prompt">{img.prompt || 'بدون توضیح'} · {dateText(img.created_at)}</div>
                     <div className="item-actions">
                       <a className="item-a" href={img.url} target="_blank" rel="noreferrer">باز کردن</a>
-                      <button className="item-del" onClick={() => deleteImage(img.id)} disabled={deleting === img.id}>{deleting === img.id ? '...' : 'حذف'}</button>
+                      <button className="item-del" onClick={() => deleteImage(img.id)} disabled={deleting === img.id}>
+                        {deleting === img.id ? '...' : 'حذف'}
+                      </button>
                     </div>
                   </div>
                 ))}
