@@ -6,12 +6,22 @@ const DEFAULT_MODEL = 'gemini-3.8-flash';
 const BACKUP_MODEL = 'gemini-3.5-flash-lite';
 const TIME_LIMIT = 9000;
 
+const FREE_CHARS = 8000;
+const STEP_CHARS = 8000;
+const MAX_CHARS = 30000;
+const HISTORY_ITEM_CHARS = 6000;
+
 const MODELS = {
   'gemini-3.8-flash': { name: 'ChatoGo Flash', cost: 1 },
   'gemini-3.5-flash-lite': { name: 'ChatoGo Lite', cost: 1 },
   'gemma-4-31b-it': { name: 'Gemma 4', cost: 2 },
   'gemini-2.5-pro': { name: 'ChatoGo Pro', cost: 3 }
 };
+
+function extraCost(length) {
+  if (length <= FREE_CHARS) return 0;
+  return Math.ceil((length - FREE_CHARS) / STEP_CHARS);
+}
 
 function admin() {
   return createClient(
@@ -37,7 +47,10 @@ export async function GET() {
     ok: true,
     key: !!process.env.GEMINI_API_KEY,
     supabase: !!process.env.SUPABASE_SERVICE_ROLE_KEY,
-    models: Object.keys(MODELS)
+    models: Object.keys(MODELS),
+    freeChars: FREE_CHARS,
+    stepChars: STEP_CHARS,
+    maxChars: MAX_CHARS
   });
 }
 
@@ -220,9 +233,17 @@ export async function POST(request) {
       return Response.json({ error: 'پیام خالیه' }, { status: 400 });
     }
 
+    if (message.length > MAX_CHARS) {
+      return Response.json({
+        error: 'پیامت ' + message.length + ' کاراکتره. حداکثر ' + MAX_CHARS + ' کاراکتر می‌تونی بفرستی. متن را در چند پیام جدا بفرست. کردیتی کم نشد.',
+        tooLong: true
+      }, { status: 400 });
+    }
+
     const wantStream = body.stream === true;
     const model = MODELS[body.model] ? body.model : DEFAULT_MODEL;
-    const cost = MODELS[model].cost;
+    const extra = extraCost(message.length);
+    const cost = MODELS[model].cost + extra;
 
     const db = admin();
     const { data: rows, error: rpcError } = await db.rpc('consume_credits', {
@@ -237,8 +258,12 @@ export async function POST(request) {
     const result = Array.isArray(rows) ? rows[0] : rows;
 
     if (!result || !result.success) {
+      const why = extra > 0
+        ? 'این پیام بلند ' + cost + ' کردیت لازم دارد و کردیتت کافی نیست. متن را کوتاه‌تر کن.'
+        : (result?.error_message || 'کردیت کافی نداری');
+
       return Response.json({
-        error: result?.error_message || 'کردیت کافی نداری',
+        error: why,
         credits: result?.remaining_credits ?? 0,
         plan: result?.current_plan || 'free',
         outOfCredits: true
@@ -252,7 +277,7 @@ export async function POST(request) {
     const contents = [];
     for (const h of history) {
       const role = h.role === 'ai' ? 'model' : 'user';
-      const t = (h.text || '').trim();
+      const t = String(h.text || '').trim().slice(0, HISTORY_ITEM_CHARS);
       if (t) contents.push({ role, parts: [{ text: t }] });
     }
     contents.push({ role: 'user', parts: [{ text: message }] });
@@ -271,7 +296,7 @@ export async function POST(request) {
           const send = obj => ctrl.enqueue(encoder.encode(JSON.stringify(obj) + '\n'));
 
           try {
-            send({ type: 'meta', credits: creditsAfter, plan });
+            send({ type: 'meta', credits: creditsAfter, plan, cost, extra });
 
             const order = model === BACKUP_MODEL ? [model] : [model, BACKUP_MODEL];
             let full = '';
@@ -299,7 +324,7 @@ export async function POST(request) {
             }
 
             if (full.trim()) {
-              send({ type: 'done', model: used, fallback: used !== model });
+              send({ type: 'done', model: used, fallback: used !== model, cost, extra });
             } else {
               await refund();
               send({ type: 'error', error: failMessage(lastErr), credits: creditsAfter + cost, plan, refunded: true });
@@ -337,7 +362,7 @@ export async function POST(request) {
     const text = getText(r);
 
     if (r.ok && text) {
-      return Response.json({ reply: text, credits: creditsAfter, plan, model: used, fallback: used !== model });
+      return Response.json({ reply: text, credits: creditsAfter, plan, model: used, fallback: used !== model, cost, extra });
     }
 
     await refund();
